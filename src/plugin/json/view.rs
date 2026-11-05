@@ -622,6 +622,7 @@ impl Render for JsonPage {
                             })
                             .child(
                                 Editor::new(&self.editor)
+                                    .appearance(false)
                                     .flex_1()
                                     .min_h(px(0.))
                                     .w_full()
@@ -647,6 +648,7 @@ impl Render for JsonPage {
                                 )
                                 .child(
                                     Editor::new(&self.compare_editor)
+                                        .appearance(false)
                                         .flex_1()
                                         .min_h(px(0.))
                                         .w_full()

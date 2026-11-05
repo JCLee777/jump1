@@ -386,7 +386,18 @@ pub fn render(
                                             }),
                                     )
                                     .when(plugin == PluginId::Translate, |this| {
-                                        this.child(translate_settings.clone().into_any_element())
+                                        this.child(
+                                            div()
+                                                .w_full()
+                                                .p(spacing.lg)
+                                                .rounded(theme.semantic.radius.lg)
+                                                .border_1()
+                                                .border_color(colors.border)
+                                                .bg(theme.materials.surface)
+                                                .child(
+                                                    translate_settings.clone().into_any_element(),
+                                                ),
+                                        )
                                     }),
                             )
                         })
@@ -984,13 +995,15 @@ fn panel_dimensions_row(
                     NumberInput::new(width_input)
                         .w(px(144.))
                         .prefix(width_label)
-                        .suffix("px"),
+                        .suffix("px")
+                        .bg(theme.materials.surface),
                 )
                 .child(
                     NumberInput::new(height_input)
                         .w(px(144.))
                         .prefix(height_label)
-                        .suffix("px"),
+                        .suffix("px")
+                        .bg(theme.materials.surface),
                 ),
         )
 }
@@ -1448,13 +1461,13 @@ fn shortcut_binding_row(
                 } else {
                     colors.input
                 })
-                .bg(theme.materials.window)
+                .bg(theme.materials.surface)
                 .cursor_text()
                 .on_click(move |_, window, cx| {
                     edit_handler(ShortcutBindingEvent::EditQuery(id), window, cx)
                 })
                 .when(editing, |this| {
-                    this.child(Input::new(input).w_full().bordered(false))
+                    this.child(Input::new(input).appearance(false).w_full().bordered(false))
                 })
                 .when(!editing, |this| {
                     this.child(

@@ -33,6 +33,8 @@ pub fn run() {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            #[cfg(target_os = "macos")]
+            theme::install_transparent_root_surface(cx);
             let previous_application = platform::frontmost_application();
             if !start_in_background {
                 cx.activate(true);

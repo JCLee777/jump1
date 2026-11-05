@@ -249,7 +249,11 @@ impl Jump1Shell {
                             is_minimizable: true,
                             window_min_size: Some(window_min_size),
                             window_decorations: Some(WindowDecorations::Client),
-                            window_background: WindowBackgroundAppearance::Transparent,
+                            window_background: if cfg!(target_os = "macos") {
+                                WindowBackgroundAppearance::Blurred
+                            } else {
+                                WindowBackgroundAppearance::Transparent
+                            },
                             ..Default::default()
                         };
                         if let Err(error) = gpui_kit::open_window(options, cx, move |window, cx| {

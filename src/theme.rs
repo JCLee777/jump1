@@ -3,12 +3,45 @@
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::theme::{ActiveTheme, SemanticThemeTokens, Theme};
 use gpui_kit::{App, Hsla, Pixels, Size, px, rgb, size};
+#[cfg(target_os = "macos")]
+use gpui_kit::{Context, Div, IntoElement, Render, Stateful, Window, div};
 use std::sync::Arc;
 
 pub const MIN_PANEL_WIDTH: u32 = 700;
 pub const MIN_PANEL_HEIGHT: u32 = 440;
 pub const MAX_PANEL_WIDTH: u32 = 2400;
 pub const MAX_PANEL_HEIGHT: u32 = 1600;
+
+#[cfg(target_os = "macos")]
+struct TransparentRootSurface;
+
+#[cfg(target_os = "macos")]
+impl Render for TransparentRootSurface {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl gpui_kit::base::RootPlugin for TransparentRootSurface {
+    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
+        use gpui_kit::{Refineable as _, Styled as _};
+
+        // GPUI Component's root plugin paints the theme background here. Keep
+        // the root clear so each window's own translucent surface can reveal
+        // its native macOS material.
+        surface
+            .style()
+            .refine(&gpui_kit::StyleRefinement::default().bg(gpui_kit::transparent_black()));
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn install_transparent_root_surface(cx: &mut App) {
+    gpui_kit::base::Root::register_plugin::<TransparentRootSurface>(cx, |_, _| {
+        TransparentRootSurface
+    });
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PanelSizePreset {
@@ -260,18 +293,48 @@ impl Materials {
         let surface_tint = if is_light { -0.025 } else { 0.06 };
         let control_tint = if is_light { -0.10 } else { 0.09 };
         let sidebar_tint = if is_light { -0.02 } else { 0.03 };
+        let glass_saturation = 0.07;
         Self {
-            // Keep the native blurred window light and use deeper gray for
-            // cards and controls to make the important regions stand out.
-            window: colors.background.opacity(0.72),
-            surface: adjust_lightness(colors.surface, surface_tint).opacity(0.92),
-            sidebar: adjust_lightness(colors.muted, sidebar_tint).opacity(0.78),
+            // Let the native macOS blur show through, with cool translucent
+            // layers to separate the window, cards, and controls.
+            window: frosted_tint(colors.background, glass_saturation).opacity(if is_light {
+                0.88
+            } else {
+                0.64
+            }),
+            surface: frosted_tint(
+                adjust_lightness(colors.surface, surface_tint),
+                glass_saturation,
+            )
+            .opacity(if is_light { 0.58 } else { 0.76 }),
+            sidebar: frosted_tint(
+                adjust_lightness(colors.muted, sidebar_tint),
+                glass_saturation,
+            )
+            .opacity(if is_light { 0.62 } else { 0.58 }),
             hover: colors.accent.opacity(0.14),
             selection: colors.accent,
             selection_foreground: colors.accent_foreground,
             selection_control: colors.accent_foreground.opacity(0.14),
-            control: adjust_lightness(colors.muted, control_tint).opacity(0.90),
+            control: frosted_tint(
+                adjust_lightness(colors.muted, control_tint),
+                glass_saturation,
+            )
+            .opacity(if is_light { 0.72 } else { 0.78 }),
         }
+    }
+}
+
+fn frosted_tint(color: Hsla, saturation: f32) -> Hsla {
+    if color.s < saturation {
+        Hsla {
+            h: 215. / 360.,
+            s: saturation,
+            l: color.l.min(0.985),
+            ..color
+        }
+    } else {
+        color
     }
 }
 

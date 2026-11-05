@@ -9,6 +9,20 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.29] - 2026-11-05
+
+### 简体中文
+
+- macOS 窗口支持原生毛玻璃背景，并为启动器、设置页和固定剪贴板窗口统一半透明配色。
+- 统一启动器、设置页和插件输入框的背景，消除灰色外框与白色内底的分层；优化翻译设置页的玻璃卡片。
+- 修复 UI Kit 根节点不透明底色遮挡窗口模糊效果的问题。
+
+### English
+
+- Added native macOS frosted backgrounds and shared translucent styling across the launcher, settings, and pinned clipboard windows.
+- Unified input backgrounds across the launcher, settings, and plugins, removing the gray frame and white inner layer; refined the translation settings glass panel.
+- Fixed the UI kit root background obscuring the native window blur.
+
 ## [0.1.28] - 2026-10-29
 
 ### 简体中文

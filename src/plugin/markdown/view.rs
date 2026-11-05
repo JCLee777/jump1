@@ -429,6 +429,7 @@ fn editor_panel(editor: &Entity<EditorState>, i18n: &I18n, theme: &AppTheme) -> 
                 .overflow_hidden()
                 .child(
                     Editor::new(editor)
+                        .appearance(false)
                         .size_full()
                         .rounded(theme.semantic.radius.lg)
                         .border_1()

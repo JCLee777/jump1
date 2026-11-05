@@ -406,12 +406,13 @@ impl Render for TranslatePage {
                                             .rounded(theme.semantic.radius.md)
                                             .border_1()
                                             .border_color(colors.input)
-                                            .bg(theme.materials.window)
+                                            .bg(theme.materials.surface)
                                             .child(
                                                 Textarea::new(&self.source)
                                                     .h(relative(1.))
                                                     .px(spacing.md)
                                                     .py(spacing.sm)
+                                                    .appearance(false)
                                                     .bordered(false),
                                             ),
                                     )
@@ -705,7 +706,7 @@ impl Render for TranslateSettingsPanel {
                             .rounded(theme.semantic.radius.md)
                             .border_1()
                             .border_color(colors.border)
-                            .bg(theme.materials.window)
+                            .bg(theme.materials.surface)
                             .children(provider_choices.into_iter().map(|(provider, message)| {
                                 let active = self.provider == provider;
                                 let provider_handler = panel.clone();
@@ -770,8 +771,13 @@ impl Render for TranslateSettingsPanel {
                             .rounded(theme.semantic.radius.md)
                             .border_1()
                             .border_color(colors.input)
-                            .bg(theme.materials.window)
-                            .child(Input::new(&self.api_key).w_full().bordered(false)),
+                            .bg(theme.materials.surface)
+                            .child(
+                                Input::new(&self.api_key)
+                                    .appearance(false)
+                                    .w_full()
+                                    .bordered(false),
+                            ),
                     )
                     .when(self.has_saved_key, |this| {
                         this.child(
@@ -852,8 +858,8 @@ fn field(label: &'static str, input: &Entity<InputState>, theme: AppTheme) -> im
                 .rounded(theme.semantic.radius.md)
                 .border_1()
                 .border_color(theme.semantic.colors.input)
-                .bg(theme.materials.window)
-                .child(Input::new(input).w_full().bordered(false)),
+                .bg(theme.materials.surface)
+                .child(Input::new(input).appearance(false).w_full().bordered(false)),
         )
 }
 

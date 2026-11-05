@@ -1473,7 +1473,7 @@ fn search_input(input: &Entity<InputState>, theme: &AppTheme) -> impl IntoElemen
         .child(
             div()
                 .flex_1()
-                .child(Input::new(input).w_full().bordered(false)),
+                .child(Input::new(input).appearance(false).w_full().bordered(false)),
         )
 }
 

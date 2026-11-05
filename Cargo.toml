@@ -1,6 +1,6 @@
 [package]
 name = "jump1"
-version = "0.1.28"
+version = "0.1.29"
 edition = "2024"
 publish = false
 description = "A fast, lightweight desktop launcher and utility toolkit built with Rust and GPUI."
@@ -20,7 +20,7 @@ data-url = "=0.3.2"
 futures = "=0.3.34"
 global-hotkey = "=0.8.0"
 gpui-kit = {
-  version = "=0.7.0",
+  version = "=0.7.3",
   features = [
     "tree-sitter",
     "tree-sitter-bash",
