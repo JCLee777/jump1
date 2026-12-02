@@ -644,6 +644,7 @@ impl I18n {
 }
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub enum Message {
     SearchPlaceholder,
     EmptyResults,

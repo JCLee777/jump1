@@ -112,7 +112,6 @@ impl PanelSize {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AccentColor {
     #[default]
-    Default,
     Blue,
     Purple,
     Pink,
@@ -124,7 +123,6 @@ pub enum AccentColor {
 impl AccentColor {
     pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Default => "default",
             Self::Blue => "blue",
             Self::Purple => "purple",
             Self::Pink => "pink",
@@ -136,8 +134,7 @@ impl AccentColor {
 
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
-            "default" => Some(Self::Default),
-            "blue" => Some(Self::Blue),
+            "default" | "blue" => Some(Self::Blue),
             "purple" => Some(Self::Purple),
             "pink" => Some(Self::Pink),
             "orange" => Some(Self::Orange),
@@ -147,28 +144,22 @@ impl AccentColor {
         }
     }
 
-    pub fn color(self) -> Option<Hsla> {
+    pub fn color(self) -> Hsla {
+        // Apple HIG macOS System Colors
         let color = match self {
-            Self::Default => return None,
-            Self::Blue => 0x2563eb,
-            Self::Purple => 0x7c3aed,
-            Self::Pink => 0xdb2777,
-            Self::Orange => 0xc2410c,
-            Self::Green => 0x15803d,
-            Self::Teal => 0x0e7490,
+            Self::Blue => 0x007aff,
+            Self::Purple => 0xaf52de,
+            Self::Pink => 0xff2d55,
+            Self::Orange => 0xff9500,
+            Self::Green => 0x34c759,
+            Self::Teal => 0x30b0c7,
         };
-        Some(rgb(color).into())
+        rgb(color).into()
     }
 }
 
 pub fn apply_accent_color(accent: AccentColor, cx: &mut App) {
-    let Some(color) = accent.color() else {
-        let mode = Theme::global(cx).mode;
-        Theme::change(mode, None, cx);
-        apply_scrollbar_colors(cx);
-        return;
-    };
-
+    let color = accent.color();
     let foreground = contrast_foreground(color);
     Theme::update(cx, |theme| {
         theme.accent = color;
@@ -216,7 +207,7 @@ pub(crate) fn contrast_foreground(background: Hsla) -> Hsla {
     };
     let luminance =
         0.2126 * linear(channels.r) + 0.7152 * linear(channels.g) + 0.0722 * linear(channels.b);
-    if luminance > 0.179 {
+    if luminance > 0.58 {
         rgb(0x000000).into()
     } else {
         rgb(0xffffff).into()
@@ -278,70 +269,100 @@ impl AppTheme {
 pub struct Materials {
     pub window: Hsla,
     pub surface: Hsla,
+    pub elevated: Hsla,
     pub sidebar: Hsla,
     pub hover: Hsla,
     pub selection: Hsla,
     pub selection_foreground: Hsla,
-    pub selection_control: Hsla,
+    pub selection_accent: Hsla,
     pub control: Hsla,
+    pub button_secondary_bg: Hsla,
+    pub button_secondary_border: Hsla,
+    pub divider: Hsla,
+    pub border_subtle: Hsla,
+    pub border_highlight: Hsla,
+    pub overlay_backdrop: Hsla,
+    pub kbd_bg: Hsla,
+    pub kbd_border: Hsla,
+    pub toggle_track_off: Hsla,
+    pub toggle_thumb: Hsla,
+    pub danger_soft: Hsla,
+    pub status_ok: Hsla,
 }
 
 impl Materials {
     fn resolve(semantic: &SemanticThemeTokens) -> Self {
         let colors = semantic.colors;
         let is_light = colors.foreground.l < 0.5;
-        let surface_tint = if is_light { -0.025 } else { 0.06 };
-        let control_tint = if is_light { -0.10 } else { 0.09 };
-        let sidebar_tint = if is_light { -0.02 } else { 0.03 };
-        let glass_saturation = 0.07;
-        Self {
-            // Let the native macOS blur show through, with cool translucent
-            // layers to separate the window, cards, and controls.
-            window: frosted_tint(colors.background, glass_saturation).opacity(if is_light {
-                0.88
-            } else {
-                0.64
-            }),
-            surface: frosted_tint(
-                adjust_lightness(colors.surface, surface_tint),
-                glass_saturation,
-            )
-            .opacity(if is_light { 0.58 } else { 0.76 }),
-            sidebar: frosted_tint(
-                adjust_lightness(colors.muted, sidebar_tint),
-                glass_saturation,
-            )
-            .opacity(if is_light { 0.62 } else { 0.58 }),
-            hover: colors.accent.opacity(0.14),
-            selection: colors.accent,
-            selection_foreground: colors.accent_foreground,
-            selection_control: colors.accent_foreground.opacity(0.14),
-            control: frosted_tint(
-                adjust_lightness(colors.muted, control_tint),
-                glass_saturation,
-            )
-            .opacity(if is_light { 0.72 } else { 0.78 }),
-        }
-    }
-}
+        let black: Hsla = rgb(0x000000).into();
+        let white: Hsla = rgb(0xffffff).into();
+        let apple_blue: Hsla = if is_light {
+            rgb(0x007aff).into()
+        } else {
+            rgb(0x0a84ff).into()
+        };
+        // Use Apple System Blue when default monochrome accent is active.
+        let system_accent = if colors.accent.s < 0.08 {
+            apple_blue
+        } else {
+            colors.accent
+        };
+        let selection_fg = contrast_foreground(system_accent);
+        let status_ok: Hsla = if is_light {
+            rgb(0x28cd41).into()
+        } else {
+            rgb(0x32d74b).into()
+        };
 
-fn frosted_tint(color: Hsla, saturation: f32) -> Hsla {
-    if color.s < saturation {
-        Hsla {
-            h: 215. / 360.,
-            s: saturation,
-            l: color.l.min(0.985),
-            ..color
+        if is_light {
+            Self {
+                window: rgb(0xf6f6f8).opacity(0.86).into(),
+                surface: white.opacity(0.92),
+                elevated: white.opacity(0.98),
+                sidebar: rgb(0xededf0).opacity(0.68).into(),
+                hover: black.opacity(0.04),
+                selection: system_accent,
+                selection_foreground: selection_fg,
+                selection_accent: system_accent,
+                control: black.opacity(0.055),
+                button_secondary_bg: white.opacity(0.96),
+                button_secondary_border: black.opacity(0.12),
+                divider: black.opacity(0.075),
+                border_subtle: black.opacity(0.07),
+                border_highlight: white.opacity(0.85),
+                overlay_backdrop: black.opacity(0.20),
+                kbd_bg: white.opacity(0.82),
+                kbd_border: black.opacity(0.12),
+                toggle_track_off: black.opacity(0.16),
+                toggle_thumb: white,
+                danger_soft: rgb(0xff3b30).opacity(0.12).into(),
+                status_ok,
+            }
+        } else {
+            Self {
+                window: rgb(0x1e1e20).opacity(0.80).into(),
+                surface: white.opacity(0.055),
+                elevated: rgb(0x2c2c2e).opacity(0.96).into(),
+                sidebar: rgb(0x19191b).opacity(0.56).into(),
+                hover: white.opacity(0.055),
+                selection: system_accent,
+                selection_foreground: selection_fg,
+                selection_accent: system_accent,
+                control: white.opacity(0.085),
+                button_secondary_bg: white.opacity(0.10),
+                button_secondary_border: white.opacity(0.14),
+                divider: white.opacity(0.09),
+                border_subtle: white.opacity(0.09),
+                border_highlight: white.opacity(0.16),
+                overlay_backdrop: black.opacity(0.50),
+                kbd_bg: white.opacity(0.09),
+                kbd_border: white.opacity(0.15),
+                toggle_track_off: white.opacity(0.20),
+                toggle_thumb: white,
+                danger_soft: rgb(0xff453a).opacity(0.18).into(),
+                status_ok,
+            }
         }
-    } else {
-        color
-    }
-}
-
-fn adjust_lightness(color: Hsla, amount: f32) -> Hsla {
-    Hsla {
-        l: (color.l + amount).clamp(0.0, 1.0),
-        ..color
     }
 }
 
@@ -349,9 +370,14 @@ fn adjust_lightness(color: Hsla, amount: f32) -> Hsla {
 pub struct Metrics {
     pub divider: Pixels,
     pub header_top: Pixels,
+    pub header_height: Pixels,
     pub header_bottom: Pixels,
     pub search_height: Pixels,
     pub search_icon: Pixels,
+    pub toolbar_button_height: Pixels,
+    pub control_height: Pixels,
+    pub icon_sm: Pixels,
+    pub icon_md: Pixels,
     pub recent_application_tile_width: Pixels,
     pub recent_application_tile_height: Pixels,
     pub result_row_height: Pixels,
@@ -369,33 +395,40 @@ pub struct Metrics {
     pub accent_swatch_hit_size: Pixels,
     pub shortcut_key_width: Pixels,
     pub shortcut_copy_width: Pixels,
+    pub modal_width: Pixels,
 }
 
 impl Default for Metrics {
     fn default() -> Self {
         Self {
             divider: px(1.),
-            header_top: px(22.),
-            header_bottom: px(18.),
-            search_height: px(44.),
+            header_top: px(12.),
+            header_height: px(46.),
+            header_bottom: px(10.),
+            search_height: px(54.),
             search_icon: px(20.),
-            recent_application_tile_width: px(84.),
-            recent_application_tile_height: px(72.),
-            result_row_height: px(58.),
-            result_icon_box: px(34.),
-            result_icon: px(18.),
-            application_icon: px(28.),
-            status_bar_height: px(42.),
+            toolbar_button_height: px(26.),
+            control_height: px(30.),
+            icon_sm: px(14.),
+            icon_md: px(16.),
+            recent_application_tile_width: px(76.),
+            recent_application_tile_height: px(66.),
+            result_row_height: px(42.),
+            result_icon_box: px(26.),
+            result_icon: px(16.),
+            application_icon: px(26.),
+            status_bar_height: px(30.),
             clipboard_preview_image_height: px(260.),
-            settings_sidebar_width: px(196.),
-            settings_sidebar_item_height: px(40.),
-            settings_sidebar_icon_box: px(26.),
-            settings_sidebar_icon: px(15.),
-            setting_row_height: px(68.),
-            accent_swatch_size: px(18.),
-            accent_swatch_hit_size: px(32.),
+            settings_sidebar_width: px(204.),
+            settings_sidebar_item_height: px(32.),
+            settings_sidebar_icon_box: px(22.),
+            settings_sidebar_icon: px(13.),
+            setting_row_height: px(48.),
+            accent_swatch_size: px(16.),
+            accent_swatch_hit_size: px(26.),
             shortcut_key_width: px(176.),
-            shortcut_copy_width: px(74.),
+            shortcut_copy_width: px(72.),
+            modal_width: px(448.),
         }
     }
 }

@@ -28,8 +28,8 @@ use crate::{
     },
     state::Preferences,
     theme::{
-        AccentColor, AppTheme, MAX_PANEL_HEIGHT, MAX_PANEL_WIDTH, MIN_PANEL_HEIGHT,
-        MIN_PANEL_WIDTH, PanelSizePreset, apply_accent_color, apply_scrollbar_colors,
+        AppTheme, MAX_PANEL_HEIGHT, MAX_PANEL_WIDTH, MIN_PANEL_HEIGHT, MIN_PANEL_WIDTH,
+        PanelSizePreset, apply_accent_color, apply_scrollbar_colors,
         fit_window_size_to_aspect_ratio,
     },
     update::{UpdateStatus, is_newer_version},
@@ -413,9 +413,7 @@ impl Jump1Shell {
             }
             apply_scrollbar_colors(cx);
             let accent = this.plugins.system().accent_color();
-            if accent != AccentColor::Default {
-                apply_accent_color(accent, cx);
-            }
+            apply_accent_color(accent, cx);
             cx.notify();
         });
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
@@ -499,6 +497,37 @@ impl Jump1Shell {
                 shell.plugins.set_apps(apps);
                 cx.notify();
             });
+        })
+        .detach();
+
+        let (app_change_tx, mut app_change_rx) = futures::channel::mpsc::unbounded::<()>();
+        platform::watch_installed_apps(move || {
+            let _ = app_change_tx.unbounded_send(());
+        });
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+
+            while app_change_rx.next().await.is_some() {
+                while app_change_rx.try_recv().is_ok() {}
+                let apps = cx
+                    .background_executor()
+                    .spawn(async { platform::discover_apps() })
+                    .await;
+                let Ok(()) = this.update(cx, |shell, cx| {
+                    shell.plugins.set_apps(apps);
+                    if shell.plugins.active() == PluginId::Launcher {
+                        let count = shell.plugins.results().len();
+                        if count == 0 {
+                            shell.selected = 0;
+                        } else if shell.selected >= count {
+                            shell.selected = count - 1;
+                        }
+                    }
+                    cx.notify();
+                }) else {
+                    break;
+                };
+            }
         })
         .detach();
 
@@ -1104,9 +1133,7 @@ impl Jump1Shell {
                 }
                 apply_scrollbar_colors(cx);
                 let accent = self.plugins.system().accent_color();
-                if accent != AccentColor::Default {
-                    apply_accent_color(accent, cx);
-                }
+                apply_accent_color(accent, cx);
             }
             HostEffect::ApplyAccentColor(accent) => apply_accent_color(accent, cx),
             HostEffect::ApplyLocale(locale) => self.i18n.set_locale(locale),
@@ -1288,22 +1315,24 @@ impl Render for Jump1Shell {
         let content = host_view::render(
             window,
             cx,
-            &self.plugins,
-            &self.input,
-            &self.panel_width_input,
-            &self.panel_height_input,
-            &self.results_scroll,
-            &self.clipboard_results_scroll,
-            clipboard_preview_image,
-            self.selected,
-            self.status.clone(),
-            &self.i18n,
-            &theme,
-            on_event.clone(),
-            self.recording_shortcut,
-            self.editing_shortcut_query,
-            self.shortcut_conflicts.clone(),
-            &self.update_status,
+            host_view::HostRenderContext {
+                plugins: &self.plugins,
+                input: &self.input,
+                panel_width_input: &self.panel_width_input,
+                panel_height_input: &self.panel_height_input,
+                scroll: &self.results_scroll,
+                clipboard_scroll: &self.clipboard_results_scroll,
+                clipboard_preview_image,
+                selected: self.selected,
+                status: self.status.clone(),
+                i18n: &self.i18n,
+                theme: &theme,
+                on_event: on_event.clone(),
+                recording_shortcut: self.recording_shortcut,
+                editing_shortcut_query: self.editing_shortcut_query,
+                shortcut_conflicts: self.shortcut_conflicts.clone(),
+                update_status: &self.update_status,
+            },
         );
         let update_prompt = match &self.update_status {
             UpdateStatus::Downloaded {
@@ -1341,7 +1370,6 @@ impl Render for Jump1Shell {
             let colors = theme.semantic.colors;
             let spacing = theme.semantic.spacing;
             let typography = &theme.semantic.typography;
-            let hover_surface = theme.materials.hover;
             let release_note_items = release_notes
                 .lines()
                 .filter_map(|line| {
@@ -1371,142 +1399,101 @@ impl Render for Jump1Shell {
                     )
                 })
                 .collect::<Vec<_>>();
+            let modal_body = div()
+                .flex()
+                .flex_col()
+                .gap(spacing.md)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(spacing.sm)
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(typography.md.size)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(
+                                    self.i18n
+                                        .text(Message::UpdateReadyTitle)
+                                        .replace("{version}", &version_label),
+                                ),
+                        )
+                        .child(crate::ui::list::badge(version_label, false, &theme)),
+                )
+                .child(
+                    crate::ui::surface::card(&theme)
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(crate::ui::surface::card_header(
+                            self.i18n.text(Message::SettingsReleaseNotes),
+                            &theme,
+                        ))
+                        .child(
+                            div()
+                                .id("update-ready-notes")
+                                .w_full()
+                                .max_h(px(220.))
+                                .overflow_y_scroll()
+                                .p(spacing.md)
+                                .flex()
+                                .flex_col()
+                                .gap(spacing.xs)
+                                .children(release_note_items),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .items_center()
+                        .gap(spacing.sm)
+                        .child(crate::ui::button::button(
+                            "update-ready-later",
+                            self.i18n.text(Message::UpdateLater),
+                            None,
+                            crate::ui::button::ButtonVariant::Secondary,
+                            false,
+                            &theme,
+                            move |_, cx| {
+                                let version = dismiss_version.clone();
+                                let _ = dismiss_shell.update(cx, |shell, cx| {
+                                    shell.dismissed_update_prompt = Some(version);
+                                    cx.notify();
+                                });
+                            },
+                        ))
+                        .child(crate::ui::button::button(
+                            "update-ready-install",
+                            self.i18n.text(Message::SettingsInstallUpdate),
+                            None,
+                            crate::ui::button::ButtonVariant::Primary,
+                            false,
+                            &theme,
+                            move |window, cx| {
+                                on_install(
+                                    PluginEvent::InstallUpdate {
+                                        version: version.clone(),
+                                        package_path: package_path.clone(),
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                );
             div()
                 .relative()
                 .size_full()
                 .child(content)
-                .child(
-                    div()
-                        .id("update-ready-backdrop")
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(rgb(0x000000).opacity(0.38))
-                        .occlude()
-                        .on_click(|_, _, _| {})
-                        .child(
-                            div()
-                                .id("update-ready-dialog")
-                                .w(px(500.))
-                                .track_focus(&self.update_prompt_focus)
-                                .flex()
-                                .flex_col()
-                                .gap(spacing.md)
-                                .p(spacing.xl)
-                                .rounded(theme.semantic.radius.lg)
-                                .border_1()
-                                .border_color(colors.border)
-                                .bg(theme.materials.surface)
-                                .shadow_lg()
-                                .on_click(|_, _, _| {})
-                                .child(
-                                    div().flex().flex_col().gap(spacing.xs).child(
-                                        div()
-                                            .text_size(typography.lg.size)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(
-                                                self.i18n
-                                                    .text(Message::UpdateReadyTitle)
-                                                    .replace("{version}", &version_label),
-                                            ),
-                                    ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(spacing.sm)
-                                        .child(
-                                            div()
-                                                .text_size(typography.xs.size)
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(colors.muted_foreground)
-                                                .child(
-                                                    self.i18n.text(Message::SettingsReleaseNotes),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("update-ready-notes")
-                                                .w_full()
-                                                .max_h(px(240.))
-                                                .overflow_y_scroll()
-                                                .p(spacing.md)
-                                                .rounded(theme.semantic.radius.md)
-                                                .bg(theme.materials.window)
-                                                .flex()
-                                                .flex_col()
-                                                .gap(spacing.sm)
-                                                .children(release_note_items),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .justify_end()
-                                        .items_center()
-                                        .gap(spacing.sm)
-                                        .child(
-                                            div()
-                                                .id("update-ready-later")
-                                                .h(px(34.))
-                                                .px(spacing.md)
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded(theme.semantic.radius.md)
-                                                .border_1()
-                                                .border_color(colors.border)
-                                                .bg(theme.materials.window)
-                                                .text_size(typography.xs.size)
-                                                .cursor_pointer()
-                                                .hover(move |this| this.bg(hover_surface))
-                                                .on_click(move |_, _, cx| {
-                                                    let version = dismiss_version.clone();
-                                                    let _ =
-                                                        dismiss_shell.update(cx, |shell, cx| {
-                                                            shell.dismissed_update_prompt =
-                                                                Some(version);
-                                                            cx.notify();
-                                                        });
-                                                })
-                                                .child(self.i18n.text(Message::UpdateLater)),
-                                        )
-                                        .child(
-                                            div()
-                                                .id("update-ready-install")
-                                                .h(px(34.))
-                                                .px(spacing.md)
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded(theme.semantic.radius.md)
-                                                .bg(colors.accent)
-                                                .text_color(colors.accent_foreground)
-                                                .text_size(typography.xs.size)
-                                                .cursor_pointer()
-                                                .hover(move |this| {
-                                                    this.bg(colors.accent.opacity(0.88))
-                                                })
-                                                .on_click(move |_, window, cx| {
-                                                    on_install(
-                                                        PluginEvent::InstallUpdate {
-                                                            version: version.clone(),
-                                                            package_path: package_path.clone(),
-                                                        },
-                                                        window,
-                                                        cx,
-                                                    );
-                                                })
-                                                .child(
-                                                    self.i18n.text(Message::SettingsInstallUpdate),
-                                                ),
-                                        ),
-                                ),
-                        ),
-                )
+                .child(crate::ui::surface::modal(
+                    "update-ready-backdrop",
+                    "update-ready-dialog",
+                    &self.update_prompt_focus,
+                    &theme,
+                    modal_body,
+                ))
                 .into_any_element()
         } else {
             content

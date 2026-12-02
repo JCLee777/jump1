@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, HighlightStyle, Image, ImageFormat,
-    ImageSource, InteractiveElement as _, IntoElement, ParentElement, Render, Resource,
-    StatefulInteractiveElement as _, Styled, Subscription, Window,
+    ImageSource, InteractiveElement as _, IntoElement, ParentElement, Render, Resource, Styled,
+    Subscription, Window,
     base::text::{TextView, TextViewState, TextViewStyle},
     component::input::{Editor, EditorState, InputEvent},
     div, px,
@@ -11,13 +11,20 @@ use gpui_kit::{
 
 use crate::{
     i18n::{I18n, Locale, Message},
-    icon::{Glyph, glyph},
+    icon::Glyph,
     plugin::{
         ExternalOpenGuard, PluginEvent, PluginEventHandler, PluginId,
         compare::{ScrollSync, Side},
         storage::PluginStorage,
     },
     theme::AppTheme,
+    ui::{
+        button::{ButtonVariant, icon_button, segmented_group, segmented_item},
+        shell::{
+            back_button, divider, header_bar, header_title, kbd_hint, page_root, status_bar,
+            toolbar_separator, vertical_divider,
+        },
+    },
 };
 
 use super::{DRAFT_FILE, MAX_DRAFT_BYTES};
@@ -244,199 +251,154 @@ impl Render for MarkdownPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = AppTheme::resolve(cx);
         let i18n = I18n::new(self.locale);
-        let colors = theme.semantic.colors;
-        let spacing = theme.semantic.spacing;
-        let typography = &theme.semantic.typography;
         let page = cx.entity();
         let on_back = self.on_event.clone();
 
-        let mut content = div()
-            .flex_1()
-            .min_h(px(0.))
-            .p(spacing.md)
-            .flex()
-            .gap(spacing.md);
+        let show_pane_labels = self.mode == MarkdownViewMode::Split;
+        let mut content = div().flex_1().min_h(px(0.)).flex();
         if self.mode != MarkdownViewMode::Preview {
-            content = content.child(editor_panel(&self.editor, &i18n, &theme));
+            content = content.child(editor_panel(&self.editor, show_pane_labels, &i18n, &theme));
+        }
+        if self.mode == MarkdownViewMode::Split {
+            content = content.child(vertical_divider(&theme));
         }
         if self.mode != MarkdownViewMode::Edit {
             content = content.child(preview_panel(
                 self.preview.clone(),
+                show_pane_labels,
                 &i18n,
                 &theme,
                 self.external_open_guard.clone(),
             ));
         }
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .font_family(typography.sans.clone())
-            .bg(theme.materials.window)
-            .text_color(colors.foreground)
+        let p_edit = page.clone();
+        let p_split = page.clone();
+        let p_preview = page.clone();
+        let p_import = page.clone();
+        let p_copy = page.clone();
+        let p_clear = page;
+
+        let header = header_bar(&theme)
+            .child(back_button("markdown-back", &theme, move |window, cx| {
+                on_back(PluginEvent::Back, window, cx);
+            }))
+            .child(header_title(i18n.text(Message::MarkdownName), &theme))
+            .child(div().flex_1())
             .child(
-                div()
-                    .px(spacing.xl)
-                    .pt(theme.metrics.header_top)
-                    .pb(spacing.md)
-                    .flex()
-                    .items_center()
-                    .gap(spacing.md)
-                    .child(
-                        div()
-                            .id("markdown-back")
-                            .size(theme.metrics.result_icon_box)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(theme.semantic.radius.md)
-                            .cursor_pointer()
-                            .hover(move |this| this.bg(colors.muted))
-                            .on_click(move |_, window, cx| on_back(PluginEvent::Back, window, cx))
-                            .child(glyph(
-                                Glyph::ArrowLeft,
-                                theme.metrics.result_icon,
-                                colors.primary,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap(spacing.xxs)
-                            .child(
-                                div()
-                                    .text_size(typography.sm.size)
-                                    .line_height(typography.sm.line_height)
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child(i18n.text(Message::MarkdownName)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(typography.xs.size)
-                                    .line_height(typography.xs.line_height)
-                                    .text_color(colors.muted_foreground)
-                                    .child(i18n.text(Message::MarkdownDescription)),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .px(spacing.xl)
-                    .pb(spacing.md)
-                    .flex()
-                    .items_center()
-                    .gap(spacing.xs)
-                    .child(
-                        div()
-                            .id("markdown-mode-tabs")
-                            .flex()
-                            .items_center()
-                            .gap(spacing.xxs)
-                            .p(spacing.xxs)
-                            .rounded(theme.semantic.radius.md)
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(theme.materials.window)
-                            .child(mode_button(
-                                "markdown-mode-edit",
-                                i18n.text(Message::MarkdownEdit),
-                                MarkdownViewMode::Edit,
-                                self.mode,
-                                page.clone(),
-                                &theme,
-                            ))
-                            .child(mode_button(
-                                "markdown-mode-split",
-                                i18n.text(Message::MarkdownSplit),
-                                MarkdownViewMode::Split,
-                                self.mode,
-                                page.clone(),
-                                &theme,
-                            ))
-                            .child(mode_button(
-                                "markdown-mode-preview",
-                                i18n.text(Message::MarkdownPreview),
-                                MarkdownViewMode::Preview,
-                                self.mode,
-                                page.clone(),
-                                &theme,
-                            )),
-                    )
-                    .child(div().flex_1())
-                    .child(tool_button(
-                        "markdown-import",
-                        Glyph::Clipboard,
-                        i18n.text(Message::MarkdownImportClipboard),
-                        page.clone(),
-                        |page, window, cx| page.import_clipboard(window, cx),
+                segmented_group(&theme)
+                    .child(segmented_item(
+                        "markdown-mode-edit",
+                        i18n.text(Message::MarkdownEdit),
+                        self.mode == MarkdownViewMode::Edit,
                         &theme,
+                        move |window, cx| {
+                            p_edit.update(cx, |page, cx| {
+                                page.set_mode(MarkdownViewMode::Edit, window, cx)
+                            });
+                        },
                     ))
-                    .child(tool_button(
-                        "markdown-copy",
-                        Glyph::Copy,
-                        i18n.text(Message::MarkdownCopy),
-                        page.clone(),
-                        |page, window, cx| page.copy(window, cx),
+                    .child(segmented_item(
+                        "markdown-mode-split",
+                        i18n.text(Message::MarkdownSplit),
+                        self.mode == MarkdownViewMode::Split,
                         &theme,
+                        move |window, cx| {
+                            p_split.update(cx, |page, cx| {
+                                page.set_mode(MarkdownViewMode::Split, window, cx)
+                            });
+                        },
                     ))
-                    .child(tool_button(
-                        "markdown-clear",
-                        Glyph::Trash,
-                        i18n.text(Message::MarkdownClear),
-                        page,
-                        |page, window, cx| page.clear(window, cx),
+                    .child(segmented_item(
+                        "markdown-mode-preview",
+                        i18n.text(Message::MarkdownPreview),
+                        self.mode == MarkdownViewMode::Preview,
                         &theme,
+                        move |window, cx| {
+                            p_preview.update(cx, |page, cx| {
+                                page.set_mode(MarkdownViewMode::Preview, window, cx)
+                            });
+                        },
                     )),
             )
-            .child(div().h(theme.metrics.divider).bg(colors.border))
+            .child(toolbar_separator(&theme))
+            .child(icon_button(
+                "markdown-import",
+                Glyph::Clipboard,
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_import.update(cx, |page, cx| page.import_clipboard(window, cx)),
+            ))
+            .child(icon_button(
+                "markdown-copy",
+                Glyph::Copy,
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_copy.update(cx, |page, cx| page.copy(window, cx)),
+            ))
+            .child(icon_button(
+                "markdown-clear",
+                Glyph::Trash,
+                ButtonVariant::DangerGhost,
+                false,
+                &theme,
+                move |window, cx| p_clear.update(cx, |page, cx| page.clear(window, cx)),
+            ));
+
+        let status_left = self
+            .notice
+            .map(|message| i18n.text(message).to_owned())
+            .unwrap_or_else(|| self.summary.clone());
+
+        page_root(&theme)
+            .child(header)
+            .child(divider(&theme))
             .child(content)
-            .child(markdown_status(
-                self.notice
-                    .map(|message| i18n.text(message).to_owned())
-                    .unwrap_or_else(|| self.summary.clone()),
-                i18n.text(Message::MarkdownKeyboardHint),
+            .child(status_bar(
+                status_left,
+                kbd_hint(i18n.text(Message::MarkdownKeyboardHint), &theme),
                 &theme,
             ))
     }
 }
 
-fn editor_panel(editor: &Entity<EditorState>, i18n: &I18n, theme: &AppTheme) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
+fn editor_panel(
+    editor: &Entity<EditorState>,
+    show_label: bool,
+    i18n: &I18n,
+    theme: &AppTheme,
+) -> impl IntoElement {
+    let mut pane = div()
         .flex_1()
         .min_w(px(0.))
+        .min_h(px(0.))
         .flex()
         .flex_col()
-        .gap(spacing.xs)
-        .child(
+        .overflow_hidden();
+    if show_label {
+        pane = pane.child(
             div()
-                .text_size(typography.xs.size)
-                .line_height(typography.xs.line_height)
-                .text_color(colors.muted_foreground)
+                .h(px(28.))
+                .px(theme.semantic.spacing.md)
+                .flex()
+                .items_center()
+                .border_b_1()
+                .border_color(theme.materials.divider)
+                .text_size(px(11.))
+                .text_color(theme.semantic.colors.muted_foreground)
                 .child(i18n.text(Message::MarkdownSource)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_h(px(0.))
-                .w_full()
-                .rounded(theme.semantic.radius.lg)
-                .overflow_hidden()
-                .child(
-                    Editor::new(editor)
-                        .appearance(false)
-                        .size_full()
-                        .rounded(theme.semantic.radius.lg)
-                        .border_1()
-                        .border_color(colors.input)
-                        .bg(theme.materials.surface),
-                ),
-        )
+        );
+    }
+    pane.child(
+        Editor::new(editor)
+            .appearance(false)
+            .bordered(false)
+            .flex_1()
+            .min_h(px(0.))
+            .w_full(),
+    )
 }
 
 fn clamp_preview_scroll_y(preview: &TextViewState, y: gpui_kit::Pixels) -> gpui_kit::Pixels {
@@ -456,70 +418,74 @@ fn set_preview_scroll_y(
 
 fn preview_panel(
     preview: Entity<TextViewState>,
+    show_label: bool,
     i18n: &I18n,
     theme: &AppTheme,
     external_open_guard: ExternalOpenGuard,
 ) -> impl IntoElement {
     let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
     let text_style = TextViewStyle::default()
         .with_foreground(colors.foreground)
         .with_muted_foreground(colors.muted_foreground)
-        .with_link(colors.primary)
+        .with_link(colors.accent)
         .with_selection(colors.selection)
         .with_code_background(theme.materials.control)
-        .with_border(colors.border)
+        .with_border(theme.materials.divider)
         .with_inline_code(HighlightStyle {
-            color: Some(colors.accent_foreground),
-            background_color: Some(colors.accent),
+            color: Some(colors.foreground),
+            background_color: Some(theme.materials.control),
             ..Default::default()
         })
         .with_dark(colors.foreground.l >= 0.5);
-    div()
+    let mut pane = div()
         .flex_1()
         .min_w(px(0.))
+        .min_h(px(0.))
         .flex()
         .flex_col()
-        .gap(spacing.xs)
-        .child(
+        .overflow_hidden();
+    if show_label {
+        pane = pane.child(
             div()
-                .text_size(typography.xs.size)
-                .line_height(typography.xs.line_height)
+                .h(px(28.))
+                .px(spacing.md)
+                .flex()
+                .items_center()
+                .border_b_1()
+                .border_color(theme.materials.divider)
+                .text_size(px(11.))
                 .text_color(colors.muted_foreground)
                 .child(i18n.text(Message::MarkdownRenderedPreview)),
-        )
-        .child(
-            div()
-                .id("markdown-preview-scroll")
-                .flex_1()
-                .min_h(px(0.))
-                .w_full()
-                .rounded(theme.semantic.radius.lg)
-                .border_1()
-                .border_color(colors.input)
-                .bg(theme.materials.surface)
-                .p(spacing.md)
-                .overflow_hidden()
-                .child(
-                    TextView::new(&preview)
-                        .image_source(markdown_image_source)
-                        .style(text_style)
-                        .scrollable(true)
-                        .on_link_click(move |url, _, _, cx| {
-                            if let Some(path) = markdown_local_path(url.as_ref()) {
-                                external_open_guard.mark_opening();
-                                if let Err(error) = crate::platform::open_path(&path) {
-                                    eprintln!("failed to open Markdown file link: {error}");
-                                }
-                            } else if let Some(url) = markdown_link_url(url.as_ref()) {
-                                external_open_guard.mark_opening();
-                                cx.open_url(&url);
+        );
+    }
+    pane.child(
+        div()
+            .id("markdown-preview-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .p(spacing.lg)
+            .overflow_hidden()
+            .child(
+                TextView::new(&preview)
+                    .image_source(markdown_image_source)
+                    .style(text_style)
+                    .scrollable(true)
+                    .on_link_click(move |url, _, _, cx| {
+                        if let Some(path) = markdown_local_path(url.as_ref()) {
+                            external_open_guard.mark_opening();
+                            if let Err(error) = crate::platform::open_path(&path) {
+                                eprintln!("failed to open Markdown file link: {error}");
                             }
-                        })
-                        .size_full(),
-                ),
-        )
+                        } else if let Some(url) = markdown_link_url(url.as_ref()) {
+                            external_open_guard.mark_opening();
+                            cx.open_url(&url);
+                        }
+                    })
+                    .size_full(),
+            ),
+    )
 }
 
 fn markdown_image_source(uri: &gpui_kit::SharedUri) -> ImageSource {
@@ -634,109 +600,6 @@ fn is_markdown_hostname(hostname: &str) -> bool {
     hostname.contains('.')
         || hostname.eq_ignore_ascii_case("localhost")
         || hostname.parse::<std::net::IpAddr>().is_ok()
-}
-
-fn mode_button(
-    id: &'static str,
-    label: &'static str,
-    mode: MarkdownViewMode,
-    selected_mode: MarkdownViewMode,
-    page: Entity<MarkdownPage>,
-    theme: &AppTheme,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let typography = &theme.semantic.typography;
-    let selected = mode == selected_mode;
-    let selected_background = theme.materials.selection;
-    let selected_foreground = theme.materials.selection_foreground;
-    let hover_background = theme.materials.hover;
-    let spacing = theme.semantic.spacing;
-    div()
-        .id(id)
-        .h(px(30.))
-        .px(spacing.md)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme.semantic.radius.md)
-        .bg(if selected {
-            selected_background
-        } else {
-            theme.materials.window
-        })
-        .text_color(if selected {
-            selected_foreground
-        } else {
-            colors.foreground
-        })
-        .cursor_pointer()
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .font_weight(if selected {
-            gpui_kit::FontWeight::SEMIBOLD
-        } else {
-            gpui_kit::FontWeight::NORMAL
-        })
-        .hover(move |this| {
-            this.bg(if selected {
-                selected_background
-            } else {
-                hover_background
-            })
-        })
-        .on_click(move |_, window, cx| {
-            page.update(cx, |page, cx| page.set_mode(mode, window, cx));
-        })
-        .child(label)
-}
-
-fn tool_button(
-    id: &'static str,
-    icon: Glyph,
-    label: &'static str,
-    page: Entity<MarkdownPage>,
-    action: impl Fn(&mut MarkdownPage, &mut Window, &mut Context<MarkdownPage>) + 'static,
-    theme: &AppTheme,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
-        .id(id)
-        .h(px(32.))
-        .px(spacing.sm)
-        .flex()
-        .items_center()
-        .gap(spacing.xs)
-        .rounded(theme.semantic.radius.md)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.surface)
-        .cursor_pointer()
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .hover(move |this| this.bg(colors.muted))
-        .on_click(move |_, window, cx| page.update(cx, |page, cx| action(page, window, cx)))
-        .child(glyph(icon, px(14.), colors.primary))
-        .child(label)
-}
-
-fn markdown_status(message: String, hint: &'static str, theme: &AppTheme) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
-        .h(theme.metrics.status_bar_height)
-        .px(spacing.xl)
-        .flex()
-        .items_center()
-        .justify_between()
-        .border_t_1()
-        .border_color(colors.border)
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .child(div().text_color(colors.muted_foreground).child(message))
-        .child(div().text_color(colors.muted_foreground).child(hint))
 }
 
 fn markdown_summary(source: &str, i18n: &I18n) -> String {

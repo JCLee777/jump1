@@ -1,6 +1,8 @@
-//! Project-owned SVG icon catalog and rendering helpers.
+//! Project-owned SVG icon catalog and unified macOS multicolor icon badge helpers.
 
-use gpui_kit::{Hsla, Pixels, Styled, component::Icon};
+use gpui_kit::{Div, Hsla, ParentElement, Pixels, Styled, component::Icon, div, px, rgb};
+
+use crate::theme::AppTheme;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Glyph {
@@ -61,11 +63,68 @@ impl Glyph {
             Self::Yaml => include_bytes!("../assets/icons/yaml.svg"),
         }
     }
+
+    /// Semantic Apple System Color associated with this glyph.
+    pub fn tint(self) -> Hsla {
+        let hex = match self {
+            Self::Appearance => 0x8e8e93,  // System Gray (Settings)
+            Self::Application => 0x5856d6, // System Indigo (Apps / Shortcuts)
+            Self::Search => 0x5856d6,      // System Indigo (Launcher)
+            Self::Folder => 0x007aff,      // Finder Blue
+            Self::Web => 0x32ade6,         // Safari Sky Blue
+            Self::Clipboard => 0xff9500,   // System Orange
+            Self::Json => 0x34c759,        // System Green
+            Self::Yaml => 0x30b0c7,        // System Teal
+            Self::Markdown => 0xaf52de,    // System Purple
+            Self::Translate => 0xff2d55,   // System Pink
+            Self::Image => 0xff375f,       // Coral Pink
+            Self::Audio => 0xff3b30,       // Music Red
+            Self::File => 0x64748b,        // Slate Blue-Gray
+            Self::StarFilled => 0xffb300,  // Warm Amber Star
+            Self::Plugins => 0x007aff,
+            Self::Trash => 0xff3b30,
+            _ => 0x007aff,
+        };
+        rgb(hex).into()
+    }
 }
 
+/// Monochrome SVG glyph for toolbar actions, arrows, and inline indicators.
 pub fn glyph(glyph: Glyph, size: Pixels, color: Hsla) -> Icon {
     Icon::default()
         .data(glyph.bytes())
         .size(size)
         .text_color(color)
+}
+
+/// Unified macOS-style rounded multicolor icon badge (colored squircle + crisp white glyph).
+/// Automatically inverts to a translucent white badge when rendered inside a solid selection row.
+pub fn tinted_badge(
+    icon: Glyph,
+    box_size: Pixels,
+    icon_size: Pixels,
+    on_selection: bool,
+    theme: &AppTheme,
+) -> Div {
+    let radius = px((f32::from(box_size) * 0.26).round());
+    let bg = if on_selection {
+        theme.materials.selection_foreground.opacity(0.22)
+    } else {
+        icon.tint()
+    };
+    let fg: Hsla = if on_selection {
+        theme.materials.selection_foreground
+    } else {
+        rgb(0xffffff).into()
+    };
+
+    div()
+        .size(box_size)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(radius)
+        .bg(bg)
+        .child(glyph(icon, icon_size, fg))
 }

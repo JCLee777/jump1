@@ -38,6 +38,14 @@ main.rs → lib.rs → app.rs
                     │   └── mod.rs
                     ├── state.rs
                     ├── theme.rs
+                    ├── ui/
+                    │   ├── button.rs
+                    │   ├── compare_editor.rs
+                    │   ├── list.rs
+                    │   ├── mod.rs
+                    │   ├── shell.rs
+                    │   ├── surface.rs
+                    │   └── toggle.rs
                     ├── update.rs
                     └── network.rs
 ```
@@ -65,6 +73,7 @@ main.rs → lib.rs → app.rs
 - `platform.rs`：系统发现、应用名称本地化别名、打开操作、输入模拟和登录项管理
 - `plugin/`：插件身份、状态、持久化和各自视图
 - `theme.rs`：语义设计令牌与应用级尺寸
+- `ui/`：共享基础 UI 组件（页面壳、顶栏/底栏、按钮与分段切换、无框列表行、卡片/输入框/弹窗、JSON/YAML 共用对比布局）
 - `update.rs`：Apple Silicon 与 Intel macOS、Windows x86_64 的最新 GitHub Release 查询与更新判断
 - `network.rs`：为 GPUI 资源加载提供 HTTP 客户端，并提供禁用重定向的 Chat Completions 客户端
 

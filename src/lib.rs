@@ -10,12 +10,13 @@ mod plugin;
 mod state;
 mod text_search;
 mod theme;
+mod ui;
 mod update;
 
 use app::Jump1Shell;
 use gpui_kit::{component::theme::Theme, *};
 use plugin::system::ThemeChoice;
-use theme::{AccentColor, apply_accent_color, apply_scrollbar_colors};
+use theme::{apply_accent_color, apply_scrollbar_colors};
 
 pub fn run() {
     #[cfg(target_os = "windows")]
@@ -75,9 +76,7 @@ pub fn run() {
                     Theme::sync_system_appearance(Some(window), cx);
                     apply_scrollbar_colors(cx);
                     let shell = cx.new(|cx| Jump1Shell::new(previous_application, window, cx));
-                    if preferences.accent_color != AccentColor::Default {
-                        apply_accent_color(preferences.accent_color, cx);
-                    }
+                    apply_accent_color(preferences.accent_color, cx);
                     shell
                 },
             )

@@ -17,6 +17,7 @@ Jump1 是轻量桌面启动器与工具箱。命令面板是入口，应用启�
 - `src/plugin/protocol.rs`: contain shared plugin-host result and action types.
 - `src/state.rs`: contain persisted application-wide preferences only.
 - `src/theme.rs`: own application metrics and resolve semantic design tokens.
+- `src/ui/`: own shared UI primitives (page shell, buttons, segmented controls, list rows, cards/modals, and shared compare-editor layout).
 - `src/update.rs`: query the latest supported GitHub Release and parse its notes.
 - `build.rs` and `assets/app-icon.ico`: embed the Windows executable icon and version resource.
 - `installer/windows.nsi`: build the per-user Windows setup program with Start Menu and uninstall entries.

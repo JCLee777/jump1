@@ -9,6 +9,22 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.30] - 2026-12-02
+
+### 简体中文
+
+- 全面重构应用 UI 为 macOS 原生风格：建立共享组件层（`src/ui/`），统一顶栏、底栏物理键帽、原生按钮、分段切换、自定义胶囊开关与弹窗，采用 Apple System Colors 并修复选中态与按钮反色对比度。
+- 重构全部内置页面：主页采用 Spotlight 风格大号无框搜索与干净列表；剪切板收拢为融合搜索顶栏与无缝预览分栏；JSON、YAML 与 Markdown 编辑器改为无缝铺满工作台；翻译页升级为对称双栏卡片；设置页采用 macOS 系统设置侧边栏与分组卡片，并移除冗余的灰色默认强调色选项。
+- 统一重构应用内多色图标体系：优化内置 SVG 视觉比例与线宽，在主页、剪切板和设置侧边栏统一使用彩色圆角图标徽章。
+- 修复新安装或卸载应用后列表不自动刷新的问题：通过系统原生文件系统事件（macOS `kqueue`、Windows `FindFirstChangeNotificationW`）监听应用目录变更，防抖后后台自动更新应用列表。
+
+### English
+
+- Redesigned the entire UI in native macOS style: introduced shared UI primitives (`src/ui/`) with unified headers, physical keycap hints, native push buttons, segmented controls, custom pill switches, and modals, adopting Apple System Colors with proper inverted selection contrast.
+- Rebuilt all built-in pages: Spotlight-style frameless search and clean rows for Launcher, unified search header and split preview for Clipboard, seamless full-bleed workbenches for JSON, YAML, and Markdown editors, symmetric two-pane cards for Translate, and a macOS System Settings layout for Settings while removing the redundant gray default accent swatch.
+- Unified the built-in multicolor icon system: refined SVG proportions and stroke weights, and applied consistent colored rounded icon badges across Launcher, Clipboard, and Settings.
+- Fixed installed or removed applications not refreshing automatically: added native OS directory watchers (macOS `kqueue`, Windows `FindFirstChangeNotificationW`) with debounced background rescans.
+
 ## [0.1.29] - 2026-11-05
 
 ### 简体中文

@@ -250,6 +250,303 @@ pub fn discover_apps() -> Vec<ApplicationEntry> {
     apps
 }
 
+/// Watch OS application directories via native filesystem events and invoke
+/// `on_change` (debounced) whenever installed applications may have changed.
+pub fn watch_installed_apps(on_change: impl Fn() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("jump1-app-watcher".into())
+        .spawn(move || {
+            #[cfg(target_os = "macos")]
+            watch_macos_apps(on_change);
+
+            #[cfg(target_os = "windows")]
+            watch_windows_apps(on_change);
+
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            watch_linux_apps(on_change);
+        });
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_watch_dirs() -> Vec<PathBuf> {
+    let mut roots = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Some(home) = home_dir() {
+        roots.push(home.join("Applications"));
+    }
+
+    let mut dirs = Vec::new();
+    for root in roots {
+        if !root.is_dir() {
+            continue;
+        }
+        dirs.push(root.clone());
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() && path.extension().and_then(|ext| ext.to_str()) != Some("app") {
+                    dirs.push(path);
+                }
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(target_os = "macos")]
+fn watch_macos_apps(on_change: impl Fn() + Send + 'static) {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::Duration;
+
+    const O_EVTONLY: c_int = 0x8000;
+    const EVFILT_VNODE: i16 = -4;
+    const EV_ADD: u16 = 0x0001;
+    const EV_ENABLE: u16 = 0x0004;
+    const EV_CLEAR: u16 = 0x0020;
+    const NOTE_DELETE: u32 = 0x0001;
+    const NOTE_WRITE: u32 = 0x0002;
+    const NOTE_EXTEND: u32 = 0x0004;
+    const NOTE_ATTRIB: u32 = 0x0008;
+    const NOTE_LINK: u32 = 0x0010;
+    const NOTE_RENAME: u32 = 0x0020;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct KEvent {
+        ident: usize,
+        filter: i16,
+        flags: u16,
+        fflags: u32,
+        data: isize,
+        udata: *mut c_void,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct TimeSpec {
+        tv_sec: isize,
+        tv_nsec: isize,
+    }
+
+    unsafe extern "C" {
+        fn kqueue() -> c_int;
+        fn kevent(
+            kq: c_int,
+            changelist: *const KEvent,
+            nchanges: c_int,
+            eventlist: *mut KEvent,
+            nevents: c_int,
+            timeout: *const TimeSpec,
+        ) -> c_int;
+        fn open(path: *const c_char, oflag: c_int) -> c_int;
+        fn close(fd: c_int) -> c_int;
+    }
+
+    let kq = unsafe { kqueue() };
+    if kq < 0 {
+        return;
+    }
+
+    let vnode_flags =
+        NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_LINK | NOTE_RENAME;
+
+    loop {
+        let mut fds = Vec::new();
+        let mut changes = Vec::new();
+        for dir in macos_app_watch_dirs() {
+            let Ok(c_path) = CString::new(dir.as_os_str().as_bytes()) else {
+                continue;
+            };
+            let fd = unsafe { open(c_path.as_ptr(), O_EVTONLY) };
+            if fd >= 0 {
+                fds.push(fd);
+                changes.push(KEvent {
+                    ident: fd as usize,
+                    filter: EVFILT_VNODE,
+                    flags: EV_ADD | EV_ENABLE | EV_CLEAR,
+                    fflags: vnode_flags,
+                    data: 0,
+                    udata: std::ptr::null_mut(),
+                });
+            }
+        }
+
+        if changes.is_empty() {
+            std::thread::sleep(Duration::from_secs(10));
+            continue;
+        }
+
+        let mut events = [KEvent {
+            ident: 0,
+            filter: 0,
+            flags: 0,
+            fflags: 0,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        }; 16];
+
+        let registered = unsafe {
+            kevent(
+                kq,
+                changes.as_ptr(),
+                changes.len() as c_int,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+            )
+        };
+        if registered < 0 {
+            for fd in fds {
+                unsafe { close(fd) };
+            }
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
+        }
+
+        // Block with 0% CPU until any watched directory changes.
+        let count = unsafe {
+            kevent(
+                kq,
+                std::ptr::null(),
+                0,
+                events.as_mut_ptr(),
+                events.len() as c_int,
+                std::ptr::null(),
+            )
+        };
+
+        if count > 0 {
+            // Debounce bursts of filesystem events during app installation/update.
+            let debounce = TimeSpec {
+                tv_sec: 1,
+                tv_nsec: 200_000_000,
+            };
+            loop {
+                let more = unsafe {
+                    kevent(
+                        kq,
+                        std::ptr::null(),
+                        0,
+                        events.as_mut_ptr(),
+                        events.len() as c_int,
+                        &debounce,
+                    )
+                };
+                if more <= 0 {
+                    break;
+                }
+            }
+            on_change();
+        }
+
+        for fd in fds {
+            unsafe { close(fd) };
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn watch_windows_apps(on_change: impl Fn() + Send + 'static) {
+    use std::os::windows::ffi::OsStrExt;
+    use std::time::Duration;
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
+        FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
+    };
+
+    let mut handles: Vec<HANDLE> = Vec::new();
+    let flags =
+        FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE;
+    for variable in ["APPDATA", "PROGRAMDATA"] {
+        let Ok(base) = std::env::var(variable) else {
+            continue;
+        };
+        let path = PathBuf::from(base).join("Microsoft/Windows/Start Menu/Programs");
+        if !path.is_dir() {
+            continue;
+        }
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe { FindFirstChangeNotificationW(wide.as_ptr(), 1, flags) };
+        if handle != INVALID_HANDLE_VALUE && !handle.is_null() {
+            handles.push(HANDLE(handle));
+        }
+    }
+
+    if handles.is_empty() {
+        return;
+    }
+
+    loop {
+        let wait = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+        let index = wait.0.saturating_sub(WAIT_OBJECT_0.0) as usize;
+        if index >= handles.len() {
+            break;
+        }
+        // Debounce bursts during installer extraction.
+        std::thread::sleep(Duration::from_millis(1200));
+        for handle in &handles {
+            unsafe {
+                FindNextChangeNotification(handle.0);
+            }
+        }
+        on_change();
+    }
+
+    for handle in handles {
+        unsafe {
+            FindCloseChangeNotification(handle.0);
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn watch_linux_apps(on_change: impl Fn() + Send + 'static) {
+    use std::time::{Duration, SystemTime};
+
+    fn snapshot() -> Vec<(PathBuf, Option<SystemTime>)> {
+        let mut roots = Vec::new();
+        if let Ok(data_home) = std::env::var("XDG_DATA_HOME") {
+            roots.push(PathBuf::from(data_home).join("applications"));
+        } else if let Some(home) = home_dir() {
+            roots.push(home.join(".local/share/applications"));
+        }
+        let data_dirs =
+            std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+        roots.extend(
+            data_dirs
+                .split(':')
+                .map(|dir| PathBuf::from(dir).join("applications")),
+        );
+        roots
+            .into_iter()
+            .map(|path| {
+                let modified = fs::metadata(&path).and_then(|meta| meta.modified()).ok();
+                (path, modified)
+            })
+            .collect()
+    }
+
+    let mut previous = snapshot();
+    loop {
+        std::thread::sleep(Duration::from_secs(10));
+        let current = snapshot();
+        if current != previous {
+            previous = current;
+            on_change();
+        }
+    }
+}
+
 /// Keep AppKit's native resize behavior without showing its window controls.
 #[cfg(target_os = "macos")]
 pub fn hide_window_controls(window: &gpui_kit::Window) {

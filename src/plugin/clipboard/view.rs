@@ -21,8 +21,16 @@ use gpui_kit::{
 
 use crate::{
     i18n::{I18n, Message},
-    icon::{Glyph, glyph},
+    icon::{Glyph, glyph, tinted_badge},
     theme::{AppTheme, fit_window_size_to_aspect_ratio},
+    ui::{
+        button::{ButtonVariant, button, icon_button, segmented_group, segmented_item},
+        list::{badge, empty_state, list_row},
+        shell::{
+            back_button, divider, header_bar, kbd_hint, page_root, status_bar, toolbar_separator,
+            vertical_divider,
+        },
+    },
 };
 
 use super::{
@@ -489,9 +497,7 @@ pub fn render(
     on_clear: ClearHandler,
     on_open_url: OpenUrlHandler,
 ) -> AnyElement {
-    let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
     let entries: Vec<_> = entries.into_iter().cloned().collect();
     let visible_entries = entries.len();
     let empty_message = if filter_mode == ClipboardFilterMode::Favorites {
@@ -527,15 +533,19 @@ pub fn render(
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            .px(spacing.lg)
-            .py(spacing.md)
-            .child(empty_state(i18n.text(empty_message), theme))
+            .px(spacing.md)
+            .py(spacing.sm)
+            .child(empty_state(
+                Glyph::Clipboard,
+                i18n.text(empty_message),
+                theme,
+            ))
             .into_any_element()
     } else {
         let row_i18n = i18n.clone();
         let row_activate = on_activate.clone();
         let row_toggle_favorite = on_toggle_favorite.clone();
-        let item_height = theme.metrics.result_row_height + spacing.xs;
+        let item_height = theme.metrics.result_row_height + px(2.);
         uniform_list("clipboard-results", visible_entries, move |range, _, cx| {
             let row_theme = AppTheme::resolve(cx);
             let rows: Vec<_> = range
@@ -557,117 +567,113 @@ pub fn render(
         .flex_1()
         .min_w(px(0.))
         .min_h(px(0.))
-        .px(spacing.lg)
-        .py(spacing.md)
+        .px(spacing.md)
+        .py(spacing.sm)
         .into_any_element()
     };
 
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .font_family(typography.sans.clone())
-        .bg(theme.materials.window)
-        .text_color(colors.foreground)
+    let filter_all = on_filter.clone();
+    let filter_favorites = on_filter;
+    let sort_label = i18n.text(match sort_mode {
+        ClipboardSortMode::Recent => Message::ClipboardSortRecent,
+        ClipboardSortMode::Frequent => Message::ClipboardSortFrequent,
+    });
+    let next_sort = match sort_mode {
+        ClipboardSortMode::Recent => ClipboardSortMode::Frequent,
+        ClipboardSortMode::Frequent => ClipboardSortMode::Recent,
+    };
+
+    let header = header_bar(theme)
+        .child(back_button("clipboard-back", theme, move |window, cx| {
+            on_back(window, cx);
+        }))
         .child(
             div()
-                .px(spacing.xl)
-                .pt(theme.metrics.header_top)
-                .pb(theme.metrics.header_bottom)
+                .flex_1()
+                .min_w(px(0.))
+                .h(theme.metrics.control_height)
+                .px(spacing.xs)
                 .flex()
-                .flex_col()
-                .gap(spacing.lg)
+                .items_center()
+                .gap(spacing.sm)
+                .child(glyph(
+                    Glyph::Search,
+                    theme.metrics.icon_md,
+                    theme.semantic.colors.muted_foreground.opacity(0.85),
+                ))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(spacing.md)
-                        .child(
-                            div()
-                                .id("clipboard-back")
-                                .size(theme.metrics.result_icon_box)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme.semantic.radius.md)
-                                .cursor_pointer()
-                                .hover(move |this| this.bg(theme.materials.hover))
-                                .on_click(move |_, window, cx| on_back(window, cx))
-                                .child(glyph(
-                                    Glyph::ArrowLeft,
-                                    theme.metrics.result_icon,
-                                    colors.primary,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .gap(spacing.xxs)
-                                .child(
-                                    div()
-                                        .text_size(typography.sm.size)
-                                        .line_height(typography.sm.line_height)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(i18n.text(Message::ClipboardName)),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(typography.xs.size)
-                                        .line_height(typography.xs.line_height)
-                                        .text_color(colors.muted_foreground)
-                                        .child(i18n.text(Message::ClipboardDescription)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id("clipboard-clear")
-                                .px(spacing.md)
-                                .py(spacing.sm)
-                                .rounded(theme.semantic.radius.md)
-                                .cursor_pointer()
-                                .text_size(typography.xs.size)
-                                .text_color(colors.muted_foreground)
-                                .bg(theme.materials.control)
-                                .hover(move |this| this.bg(theme.materials.hover))
-                                .on_click(move |_, window, cx| on_clear(window, cx))
-                                .child(i18n.text(Message::ClipboardClear)),
-                        ),
-                )
-                .child(clipboard_tabs(
-                    filter_mode,
-                    sort_mode,
-                    i18n,
-                    theme,
-                    on_filter,
-                    on_sort,
-                ))
-                .child(search_input(input, theme)),
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(Input::new(input).appearance(false).w_full().bordered(false)),
+                ),
         )
-        .child(div().h(theme.metrics.divider).bg(colors.border))
+        .child(toolbar_separator(theme))
+        .child(
+            segmented_group(theme)
+                .child(segmented_item(
+                    "clipboard-filter-All",
+                    i18n.text(Message::ClipboardFilterAll),
+                    filter_mode == ClipboardFilterMode::All,
+                    theme,
+                    move |window, cx| filter_all(ClipboardFilterMode::All, window, cx),
+                ))
+                .child(segmented_item(
+                    "clipboard-filter-Favorites",
+                    i18n.text(Message::ClipboardFilterFavorites),
+                    filter_mode == ClipboardFilterMode::Favorites,
+                    theme,
+                    move |window, cx| filter_favorites(ClipboardFilterMode::Favorites, window, cx),
+                )),
+        )
+        .child(button(
+            "clipboard-sort-toggle",
+            sort_label,
+            Some(Glyph::Sort),
+            ButtonVariant::Ghost,
+            false,
+            theme,
+            move |window, cx| on_sort(next_sort, window, cx),
+        ))
+        .child(icon_button(
+            "clipboard-clear",
+            Glyph::Trash,
+            ButtonVariant::DangerGhost,
+            false,
+            theme,
+            move |window, cx| on_clear(window, cx),
+        ));
+
+    let status_left =
+        status.unwrap_or_else(|| i18n.clipboard_summary(visible_entries, total_entries));
+
+    page_root(theme)
+        .child(header)
+        .child(divider(theme))
         .child(div().flex_1().min_h(px(0.)).flex().child(rows).when_some(
             preview_entry,
             |this, entry| {
-                this.child(div().w(theme.metrics.divider).bg(colors.border))
-                    .child(preview_panel(
-                        selected,
-                        &entry,
-                        preview_image,
-                        preview_editor.as_ref(),
-                        i18n,
-                        theme,
-                        on_open_url,
-                    ))
+                this.child(vertical_divider(theme)).child(preview_panel(
+                    selected,
+                    &entry,
+                    preview_image,
+                    preview_editor.as_ref(),
+                    i18n,
+                    theme,
+                    on_open_url,
+                ))
             },
         ))
         .child(status_bar(
-            status.unwrap_or_else(|| i18n.clipboard_summary(visible_entries, total_entries)),
-            i18n.text(if preview_is_open {
-                Message::ClipboardPreviewKeyboardHint
-            } else {
-                Message::ClipboardKeyboardHint
-            }),
+            status_left,
+            kbd_hint(
+                i18n.text(if preview_is_open {
+                    Message::ClipboardPreviewKeyboardHint
+                } else {
+                    Message::ClipboardKeyboardHint
+                }),
+                theme,
+            ),
             theme,
         ))
         .into_any_element()
@@ -682,14 +688,15 @@ fn preview_panel(
     theme: &AppTheme,
     on_open_url: OpenUrlHandler,
 ) -> impl IntoElement {
-    let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
     let typography = &theme.semantic.typography;
     let url = match &entry.content {
         ClipboardContent::Text(text) => browser_url(text),
         ClipboardContent::Image { .. } | ClipboardContent::Files(_) => None,
     };
-    let hover_background = theme.materials.hover;
+    let format_label = i18n.clipboard_format_label(entry.format);
+    let detail =
+        i18n.clipboard_entry_detail(entry.content.size(), entry.captured_at, entry.use_count);
 
     div()
         .id("clipboard-preview")
@@ -698,43 +705,39 @@ fn preview_panel(
         .min_h(px(0.))
         .flex()
         .flex_col()
-        .bg(theme.materials.surface)
+        .overflow_hidden()
         .child(
             div()
-                .px(spacing.lg)
-                .py(spacing.sm)
+                .px(spacing.md)
+                .h(px(36.))
                 .flex()
                 .items_center()
+                .gap(spacing.sm)
+                .border_b_1()
+                .border_color(theme.materials.divider)
+                .child(badge(format_label, false, theme))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .text_size(typography.sm.size)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(typography.xs.size)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme.semantic.colors.foreground)
                         .text_ellipsis()
                         .child(entry_title(entry, i18n)),
                 )
                 .when_some(url, |this, url| {
                     let open_url = on_open_url.clone();
-                    this.child(
-                        div()
-                            .id("clipboard-open-url")
-                            .flex()
-                            .items_center()
-                            .gap(spacing.xs)
-                            .px(spacing.sm)
-                            .py(spacing.xs)
-                            .rounded(theme.semantic.radius.sm)
-                            .cursor_pointer()
-                            .text_size(typography.xs.size)
-                            .text_color(colors.primary)
-                            .hover(move |this| this.bg(hover_background))
-                            .on_click(move |_, window, cx| open_url(url.clone(), window, cx))
-                            .child(glyph(Glyph::Web, theme.metrics.result_icon, colors.primary)),
-                    )
+                    this.child(icon_button(
+                        "clipboard-open-url",
+                        Glyph::Web,
+                        ButtonVariant::Ghost,
+                        false,
+                        theme,
+                        move |window, cx| open_url(url.clone(), window, cx),
+                    ))
                 }),
         )
-        .child(div().h(theme.metrics.divider).bg(colors.border))
         .child(
             div()
                 .id(format!(
@@ -745,12 +748,25 @@ fn preview_panel(
                 .min_h(px(0.))
                 .when(text_editor.is_some(), |this| this.overflow_hidden())
                 .when(text_editor.is_none(), |this| this.overflow_y_scroll())
-                .p(spacing.lg)
+                .p(spacing.md)
                 .child(if let Some(editor) = text_editor {
                     clipboard_text_editor(editor, theme)
                 } else {
                     preview_content(entry, image, i18n, theme, false)
                 }),
+        )
+        .child(
+            div()
+                .h(px(28.))
+                .px(spacing.md)
+                .flex()
+                .items_center()
+                .border_t_1()
+                .border_color(theme.materials.divider)
+                .text_size(px(11.))
+                .text_color(theme.semantic.colors.muted_foreground)
+                .text_ellipsis()
+                .child(detail),
         )
 }
 
@@ -1134,18 +1150,13 @@ fn clipboard_row(
     on_toggle_favorite: FavoriteHandler,
 ) -> impl IntoElement {
     let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
     let radius = theme.semantic.radius;
     let typography = &theme.semantic.typography;
-    let selected_background = theme.materials.selection;
-    let selected_foreground = theme.materials.selection_foreground;
-    let selected_control_background = theme.materials.selection_control;
-    let hover_background = theme.materials.hover;
-    let control_background = theme.materials.control;
-    let title = entry_title(&entry, i18n);
+    let hover_bg = theme.materials.hover;
+    let title = entry_title(entry, i18n);
     let detail =
         i18n.clipboard_entry_detail(entry.content.size(), entry.captured_at, entry.use_count);
-    let icon = entry_icon(&entry);
+    let icon = entry_icon(entry);
     let format_label = i18n.clipboard_format_label(entry.format);
     let favorite_icon = if entry.is_favorite {
         Glyph::StarFilled
@@ -1153,86 +1164,52 @@ fn clipboard_row(
         Glyph::Star
     };
     let favorite_color = if selected {
-        selected_foreground
+        theme.materials.selection_foreground
     } else if entry.is_favorite {
-        colors.primary
+        Glyph::StarFilled.tint()
     } else {
-        colors.muted_foreground
+        colors.muted_foreground.opacity(0.55)
+    };
+    let favorite_hover = if selected {
+        theme.materials.selection_foreground.opacity(0.18)
+    } else {
+        hover_bg
     };
     let favorite_handler = on_toggle_favorite.clone();
 
-    div()
-        .id(format!("clipboard-{index}"))
-        .w_full()
-        .h(theme.metrics.result_row_height)
-        .flex()
-        .items_center()
-        .gap(spacing.md)
-        .rounded(radius.md)
-        .px(spacing.md)
-        .py(spacing.sm)
-        .cursor_pointer()
-        .bg(if selected {
-            selected_background
-        } else {
-            theme.materials.surface
-        })
-        .text_color(if selected {
-            selected_foreground
-        } else {
-            colors.foreground
-        })
-        .hover(move |this| {
-            this.bg(if selected {
-                selected_background
-            } else {
-                hover_background
-            })
-        })
+    list_row(format!("clipboard-{index}"), selected, theme)
         .on_click(move |_, window, cx| on_activate(index, window, cx))
-        .child(
-            div()
-                .size(theme.metrics.result_icon_box)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(radius.md)
-                .bg(if selected {
-                    selected_control_background
-                } else {
-                    control_background
-                })
-                .child(glyph(
-                    icon,
-                    theme.metrics.result_icon,
-                    if selected {
-                        selected_foreground
-                    } else {
-                        colors.primary
-                    },
-                )),
-        )
+        .child(tinted_badge(
+            icon,
+            theme.metrics.result_icon_box,
+            px(14.),
+            selected,
+            theme,
+        ))
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.))
                 .flex()
                 .flex_col()
-                .gap(spacing.xxs)
                 .child(
                     div()
-                        .text_size(typography.sm.size)
+                        .text_size(px(13.))
                         .line_height(typography.sm.line_height)
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(if selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
                         .text_ellipsis()
                         .child(title),
                 )
                 .child(
                     div()
-                        .text_size(typography.xs.size)
+                        .text_size(px(11.))
                         .line_height(typography.xs.line_height)
                         .text_color(if selected {
-                            selected_foreground
+                            theme.materials.selection_foreground.opacity(0.82)
                         } else {
                             colors.muted_foreground
                         })
@@ -1240,165 +1217,23 @@ fn clipboard_row(
                         .child(detail),
                 ),
         )
-        .child(
-            div()
-                .px(spacing.sm)
-                .py(spacing.xxs)
-                .rounded(radius.sm)
-                .bg(if selected {
-                    selected_control_background
-                } else {
-                    control_background
-                })
-                .text_size(typography.xs.size)
-                .text_color(if selected {
-                    selected_foreground
-                } else {
-                    colors.muted_foreground
-                })
-                .child(format_label),
-        )
+        .child(badge(format_label, selected, theme))
         .child(
             div()
                 .id(format!("clipboard-favorite-{index}"))
-                .size(px(28.))
+                .size(theme.metrics.toolbar_button_height)
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(radius.sm)
                 .cursor_pointer()
-                .hover(move |this| {
-                    this.bg(if selected {
-                        selected_control_background
-                    } else {
-                        control_background
-                    })
-                })
+                .hover(move |this| this.bg(favorite_hover))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     favorite_handler(index, window, cx);
                 })
-                .child(glyph(favorite_icon, px(16.), favorite_color)),
-        )
-}
-
-fn clipboard_tabs(
-    selected_filter: ClipboardFilterMode,
-    selected_sort: ClipboardSortMode,
-    i18n: &I18n,
-    theme: &AppTheme,
-    on_filter: FilterHandler,
-    on_sort: SortHandler,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    let selected_background = theme.materials.selection;
-    let selected_foreground = theme.materials.selection_foreground;
-    let hover_background = theme.materials.hover;
-    let radius = theme.semantic.radius.md;
-    div()
-        .w_full()
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(spacing.xxs)
-                .p(spacing.xxs)
-                .rounded(radius)
-                .border_1()
-                .border_color(colors.border)
-                .bg(theme.materials.window)
-                .children(
-                    [
-                        (
-                            ClipboardFilterMode::All,
-                            i18n.text(Message::ClipboardFilterAll),
-                        ),
-                        (
-                            ClipboardFilterMode::Favorites,
-                            i18n.text(Message::ClipboardFilterFavorites),
-                        ),
-                    ]
-                    .into_iter()
-                    .map(move |(mode, label)| {
-                        let handler = on_filter.clone();
-                        div()
-                            .id(format!("clipboard-filter-{mode:?}"))
-                            .h(px(30.))
-                            .px(spacing.md)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .cursor_pointer()
-                            .bg(if mode == selected_filter {
-                                selected_background
-                            } else {
-                                transparent_black()
-                            })
-                            .text_color(if mode == selected_filter {
-                                selected_foreground
-                            } else {
-                                colors.foreground
-                            })
-                            .hover(move |this| {
-                                this.bg(if mode == selected_filter {
-                                    selected_background
-                                } else {
-                                    hover_background
-                                })
-                            })
-                            .on_click(move |_, window, cx| handler(mode, window, cx))
-                            .child(
-                                div()
-                                    .text_size(typography.xs.size)
-                                    .line_height(typography.xs.line_height)
-                                    .font_weight(if mode == selected_filter {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .child(label),
-                            )
-                    }),
-                ),
-        )
-        .child(
-            div()
-                .id("clipboard-sort-toggle")
-                .h(px(30.))
-                .px(spacing.sm)
-                .flex()
-                .items_center()
-                .gap(spacing.xs)
-                .rounded(radius)
-                .border_1()
-                .border_color(colors.border)
-                .bg(theme.materials.window)
-                .cursor_pointer()
-                .text_color(colors.foreground)
-                .hover(move |this| this.bg(hover_background))
-                .on_click(move |_, window, cx| {
-                    let next_mode = match selected_sort {
-                        ClipboardSortMode::Recent => ClipboardSortMode::Frequent,
-                        ClipboardSortMode::Frequent => ClipboardSortMode::Recent,
-                    };
-                    on_sort(next_mode, window, cx);
-                })
-                .child(glyph(Glyph::Sort, px(14.), colors.muted_foreground))
-                .child(
-                    div()
-                        .text_size(typography.xs.size)
-                        .line_height(typography.xs.line_height)
-                        .child(i18n.text(match selected_sort {
-                            ClipboardSortMode::Recent => Message::ClipboardSortRecent,
-                            ClipboardSortMode::Frequent => Message::ClipboardSortFrequent,
-                        })),
-                ),
+                .child(glyph(favorite_icon, theme.metrics.icon_sm, favorite_color)),
         )
 }
 
@@ -1409,13 +1244,13 @@ fn entry_icon(entry: &ClipboardEntry) -> Glyph {
         ClipboardFormat::Folder => Glyph::Folder,
         ClipboardFormat::Json => Glyph::Json,
         ClipboardFormat::Yaml => Glyph::Yaml,
+        ClipboardFormat::Markdown => Glyph::Markdown,
         ClipboardFormat::Http => Glyph::Web,
         ClipboardFormat::PlainText
         | ClipboardFormat::Bash
         | ClipboardFormat::Sql
         | ClipboardFormat::Html
         | ClipboardFormat::Xml
-        | ClipboardFormat::Markdown
         | ClipboardFormat::Email
         | ClipboardFormat::Jwt => Glyph::Clipboard,
         _ => Glyph::File,
@@ -1450,66 +1285,6 @@ fn entry_title(entry: &ClipboardEntry, i18n: &I18n) -> String {
             }
         }
     }
-}
-
-fn search_input(input: &Entity<InputState>, theme: &AppTheme) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    div()
-        .h(theme.metrics.search_height)
-        .flex()
-        .items_center()
-        .gap(spacing.md)
-        .rounded(theme.semantic.radius.lg)
-        .border_1()
-        .border_color(colors.input)
-        .bg(theme.materials.surface)
-        .px(spacing.md)
-        .child(glyph(
-            Glyph::Search,
-            theme.metrics.search_icon,
-            colors.muted_foreground,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .child(Input::new(input).appearance(false).w_full().bordered(false)),
-        )
-}
-
-fn empty_state(message: &'static str, theme: &AppTheme) -> impl IntoElement {
-    let typography = &theme.semantic.typography;
-    div()
-        .p(theme.semantic.spacing.xl)
-        .text_size(typography.sm.size)
-        .line_height(typography.sm.line_height)
-        .text_color(theme.semantic.colors.muted_foreground)
-        .child(message)
-}
-
-fn status_bar(status: String, keyboard_hint: &'static str, theme: &AppTheme) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let typography = &theme.semantic.typography;
-    div()
-        .h(theme.metrics.status_bar_height)
-        .px(theme.semantic.spacing.xl)
-        .flex()
-        .items_center()
-        .justify_between()
-        .border_t_1()
-        .border_color(colors.border)
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .text_color(colors.muted_foreground)
-        .child(status)
-        .child(
-            div()
-                .px(theme.semantic.spacing.sm)
-                .py(theme.semantic.spacing.xxs)
-                .rounded(theme.semantic.radius.md)
-                .bg(theme.materials.control)
-                .child(keyboard_hint),
-        )
 }
 
 fn preview(text: &str) -> String {

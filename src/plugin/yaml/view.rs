@@ -1,26 +1,28 @@
 use std::{cmp::Ordering, time::Duration};
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, HighlightStyle, InteractiveElement as _,
-    IntoElement, ParentElement, Render, StatefulInteractiveElement as _, Styled, Subscription,
-    Window,
+    App, AppContext as _, Context, Entity, Focusable as _, HighlightStyle, IntoElement, Render,
+    Subscription, Window,
     component::input::{
-        Editor, EditorState, InputEvent, TabSize, TextDecoration, TextDecorationCollection,
+        EditorState, InputEvent, TabSize, TextDecoration, TextDecorationCollection,
     },
-    div, px,
 };
 use serde_yaml_ng::{Mapping, Value};
 
 use crate::{
     i18n::{I18n, Locale, Message},
-    icon::{Glyph, glyph},
+    icon::Glyph,
     plugin::{
         PluginEvent, PluginEventHandler, PluginId,
         compare::{Comparison, DiffLocation, ScrollSync, Side, changed_ranges},
         storage::PluginStorage,
     },
     theme::AppTheme,
+    ui::{
+        button::{ButtonVariant, button, icon_button},
+        compare_editor::{CompareEditorProps, render_compare_editor},
+        shell::StatusTone,
+    },
 };
 
 use super::{COMPARE_DRAFT_FILE, DRAFT_FILE, MAX_DRAFT_BYTES};
@@ -431,325 +433,127 @@ impl Render for YamlPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = AppTheme::resolve(cx);
         let i18n = I18n::new(self.locale);
-        let colors = theme.semantic.colors;
-        let spacing = theme.semantic.spacing;
-        let typography = &theme.semantic.typography;
         let page = cx.entity();
         let on_back = self.on_event.clone();
         let has_differences = !self.differences.is_empty();
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .font_family(typography.sans.clone())
-            .bg(theme.materials.window)
-            .text_color(colors.foreground)
-            .child(
-                div()
-                    .px(spacing.xl)
-                    .pt(theme.metrics.header_top)
-                    .pb(spacing.md)
-                    .flex()
-                    .items_center()
-                    .gap(spacing.md)
-                    .child(
-                        div()
-                            .id("yaml-back")
-                            .size(theme.metrics.result_icon_box)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(theme.semantic.radius.md)
-                            .cursor_pointer()
-                            .hover(move |this| this.bg(colors.muted))
-                            .on_click(move |_, window, cx| on_back(PluginEvent::Back, window, cx))
-                            .child(glyph(
-                                Glyph::ArrowLeft,
-                                theme.metrics.result_icon,
-                                colors.primary,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap(spacing.xxs)
-                            .child(
-                                div()
-                                    .text_size(typography.sm.size)
-                                    .line_height(typography.sm.line_height)
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child(i18n.text(Message::YamlName)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(typography.xs.size)
-                                    .line_height(typography.xs.line_height)
-                                    .text_color(colors.muted_foreground)
-                                    .child(i18n.text(Message::YamlDescription)),
-                            ),
-                    ),
+        let p_format = page.clone();
+        let p_sort = page.clone();
+        let p_compare = page.clone();
+        let p_import = page.clone();
+        let p_copy = page.clone();
+        let p_clear = page.clone();
+        let p_prev = page.clone();
+        let p_next = page;
+
+        let primary_actions = vec![
+            button(
+                "yaml-format",
+                i18n.text(Message::YamlFormat),
+                Some(Glyph::Format),
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_format.update(cx, |page, cx| page.format(window, cx)),
             )
-            .child(
-                div()
-                    .px(spacing.xl)
-                    .pb(spacing.md)
-                    .flex()
-                    .items_center()
-                    .gap(spacing.xs)
-                    .child(tool_button(
-                        "yaml-format",
-                        Glyph::Format,
-                        i18n.text(Message::YamlFormat),
-                        page.clone(),
-                        |page, window, cx| page.format(window, cx),
-                        &theme,
-                    ))
-                    .child(tool_button(
-                        "yaml-sort",
-                        Glyph::Sort,
-                        i18n.text(Message::YamlSortKeys),
-                        page.clone(),
-                        |page, window, cx| page.sort_keys(window, cx),
-                        &theme,
-                    ))
-                    .child(tool_button(
-                        "yaml-compare",
-                        Glyph::Compare,
-                        i18n.text(if self.compare_mode {
-                            Message::CompareClose
-                        } else {
-                            Message::CompareOpen
-                        }),
-                        page.clone(),
-                        |page, window, cx| page.toggle_compare(window, cx),
-                        &theme,
-                    ))
-                    .when(self.compare_mode, |this| {
-                        this.child(difference_button(
-                            "yaml-diff-previous",
-                            Glyph::ArrowUp,
-                            has_differences,
-                            page.clone(),
-                            false,
-                            &theme,
-                        ))
-                        .child(difference_button(
-                            "yaml-diff-next",
-                            Glyph::ArrowDown,
-                            has_differences,
-                            page.clone(),
-                            true,
-                            &theme,
-                        ))
-                    })
-                    .child(div().flex_1())
-                    .child(tool_button(
-                        "yaml-import",
-                        Glyph::Clipboard,
-                        i18n.text(Message::YamlImportClipboard),
-                        page.clone(),
-                        |page, window, cx| page.import_clipboard(window, cx),
-                        &theme,
-                    ))
-                    .child(tool_button(
-                        "yaml-copy",
-                        Glyph::Copy,
-                        i18n.text(Message::YamlCopy),
-                        page.clone(),
-                        |page, window, cx| page.copy(window, cx),
-                        &theme,
-                    ))
-                    .child(tool_button(
-                        "yaml-clear",
-                        Glyph::Trash,
-                        i18n.text(Message::YamlClear),
-                        page,
-                        |page, window, cx| page.clear(window, cx),
-                        &theme,
-                    )),
+            .into_any_element(),
+            button(
+                "yaml-sort",
+                i18n.text(Message::YamlSortKeys),
+                Some(Glyph::Sort),
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_sort.update(cx, |page, cx| page.sort_keys(window, cx)),
             )
-            .child(div().h(theme.metrics.divider).bg(colors.border))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .p(spacing.md)
-                    .flex()
-                    .gap(spacing.md)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(spacing.xs)
-                            .when(self.compare_mode, |this| {
-                                this.child(
-                                    div()
-                                        .text_size(typography.xs.size)
-                                        .text_color(colors.muted_foreground)
-                                        .child(i18n.text(Message::CompareLeft)),
-                                )
-                            })
-                            .child(
-                                Editor::new(&self.editor)
-                                    .appearance(false)
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .w_full()
-                                    .rounded(theme.semantic.radius.lg)
-                                    .border_1()
-                                    .border_color(colors.input)
-                                    .bg(theme.materials.surface),
-                            ),
-                    )
-                    .when(self.compare_mode, |this| {
-                        this.child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .flex()
-                                .flex_col()
-                                .gap(spacing.xs)
-                                .child(
-                                    div()
-                                        .text_size(typography.xs.size)
-                                        .text_color(colors.muted_foreground)
-                                        .child(i18n.text(Message::CompareRight)),
-                                )
-                                .child(
-                                    Editor::new(&self.compare_editor)
-                                        .appearance(false)
-                                        .flex_1()
-                                        .min_h(px(0.))
-                                        .w_full()
-                                        .rounded(theme.semantic.radius.lg)
-                                        .border_1()
-                                        .border_color(colors.input)
-                                        .bg(theme.materials.surface),
-                                ),
-                        )
-                    }),
+            .into_any_element(),
+            button(
+                "yaml-compare",
+                i18n.text(if self.compare_mode {
+                    Message::CompareClose
+                } else {
+                    Message::CompareOpen
+                }),
+                Some(Glyph::Compare),
+                if self.compare_mode {
+                    ButtonVariant::Active
+                } else {
+                    ButtonVariant::Ghost
+                },
+                false,
+                &theme,
+                move |window, cx| p_compare.update(cx, |page, cx| page.toggle_compare(window, cx)),
             )
-            .child(yaml_status(
-                self.notice
+            .into_any_element(),
+        ];
+
+        let utility_actions = vec![
+            icon_button(
+                "yaml-import",
+                Glyph::Clipboard,
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_import.update(cx, |page, cx| page.import_clipboard(window, cx)),
+            )
+            .into_any_element(),
+            icon_button(
+                "yaml-copy",
+                Glyph::Copy,
+                ButtonVariant::Ghost,
+                false,
+                &theme,
+                move |window, cx| p_copy.update(cx, |page, cx| page.copy(window, cx)),
+            )
+            .into_any_element(),
+            icon_button(
+                "yaml-clear",
+                Glyph::Trash,
+                ButtonVariant::DangerGhost,
+                false,
+                &theme,
+                move |window, cx| p_clear.update(cx, |page, cx| page.clear(window, cx)),
+            )
+            .into_any_element(),
+        ];
+
+        let status_tone = match self.validation {
+            Validation::Empty => StatusTone::Neutral,
+            Validation::Valid { .. } => StatusTone::Ok,
+            Validation::Invalid { .. } => StatusTone::Error,
+        };
+
+        render_compare_editor(
+            CompareEditorProps {
+                back_id: "yaml-back",
+                title: i18n.text(Message::YamlName),
+                left_label: i18n.text(Message::CompareLeft),
+                right_label: i18n.text(Message::CompareRight),
+                compare_mode: self.compare_mode,
+                has_differences,
+                prev_diff_id: "yaml-diff-previous",
+                next_diff_id: "yaml-diff-next",
+                status_message: self
+                    .notice
                     .map(|message| i18n.text(message).to_owned())
                     .unwrap_or_else(|| validation_message(&self.validation, &i18n)),
-                matches!(self.validation, Validation::Invalid { .. }),
-                self.compare_mode.then(|| self.comparison.message(&i18n)),
-                &i18n,
-                &theme,
-            ))
-    }
-}
-
-fn tool_button(
-    id: &'static str,
-    icon: Glyph,
-    label: &'static str,
-    page: Entity<YamlPage>,
-    action: impl Fn(&mut YamlPage, &mut Window, &mut Context<YamlPage>) + 'static,
-    theme: &AppTheme,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
-        .id(id)
-        .h(px(32.))
-        .px(spacing.sm)
-        .flex()
-        .items_center()
-        .gap(spacing.xs)
-        .rounded(theme.semantic.radius.md)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.surface)
-        .cursor_pointer()
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .hover(move |this| this.bg(colors.muted))
-        .on_click(move |_, window, cx| {
-            page.update(cx, |page, cx| action(page, window, cx));
-        })
-        .child(glyph(icon, px(14.), colors.primary))
-        .child(label)
-}
-
-fn difference_button(
-    id: &'static str,
-    icon: Glyph,
-    enabled: bool,
-    page: Entity<YamlPage>,
-    next: bool,
-    theme: &AppTheme,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    div()
-        .id(id)
-        .size(px(32.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme.semantic.radius.md)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.surface)
-        .when(enabled, |this| {
-            this.cursor_pointer()
-                .hover(move |this| this.bg(colors.muted))
-                .on_click(move |_, _, cx| {
-                    page.update(cx, |page, cx| page.navigate_difference(next, cx));
-                })
-        })
-        .child(glyph(
-            icon,
-            px(14.),
-            if enabled {
-                colors.primary
-            } else {
-                colors.muted_foreground
-            },
-        ))
-}
-
-fn yaml_status(
-    message: String,
-    invalid: bool,
-    comparison: Option<&'static str>,
-    i18n: &I18n,
-    theme: &AppTheme,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
-        .h(theme.metrics.status_bar_height)
-        .px(spacing.xl)
-        .flex()
-        .items_center()
-        .justify_between()
-        .border_t_1()
-        .border_color(colors.border)
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .child(
-            div()
-                .text_color(if invalid {
-                    colors.destructive
+                status_tone,
+                hint_text: if self.compare_mode {
+                    self.comparison.message(&i18n)
                 } else {
-                    colors.muted_foreground
-                })
-                .child(message),
+                    i18n.text(Message::YamlKeyboardHint)
+                },
+                left_editor: &self.editor,
+                right_editor: &self.compare_editor,
+            },
+            primary_actions,
+            utility_actions,
+            &theme,
+            move |window, cx| on_back(PluginEvent::Back, window, cx),
+            move |_, cx| p_prev.update(cx, |page, cx| page.navigate_difference(false, cx)),
+            move |_, cx| p_next.update(cx, |page, cx| page.navigate_difference(true, cx)),
         )
-        .child(
-            div()
-                .text_color(colors.muted_foreground)
-                .child(comparison.unwrap_or_else(|| i18n.text(Message::YamlKeyboardHint))),
-        )
+    }
 }
 
 fn compare_texts(left: &str, right: &str) -> Comparison {

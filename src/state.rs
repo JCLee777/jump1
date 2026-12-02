@@ -21,7 +21,7 @@ impl Preferences {
     pub fn load() -> Self {
         let mut preferences = Self {
             theme: ThemeChoice::System,
-            accent_color: AccentColor::Default,
+            accent_color: AccentColor::Blue,
             locale: Locale::from_environment(),
             panel_size: PanelSize::default(),
         };

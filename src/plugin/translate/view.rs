@@ -8,9 +8,18 @@ use gpui_kit::{
 
 use crate::{
     i18n::{I18n, Locale, Message},
-    icon::{Glyph, glyph},
+    icon::Glyph,
     plugin::{PluginEvent, PluginEventHandler, storage::PluginStorage},
-    theme::{AppTheme, contrast_foreground},
+    theme::AppTheme,
+    ui::{
+        button::{ButtonVariant, button, segmented_group, segmented_item},
+        list::{badge, empty_state},
+        shell::{
+            StatusTone, back_button, divider, header_bar, header_title, kbd_hint, page_root,
+            status_bar, status_dot,
+        },
+        surface::{card, card_header, input_frame},
+    },
 };
 
 use super::{
@@ -223,17 +232,13 @@ impl Render for TranslatePage {
         let copy_event = self.on_event.clone();
         let result_to_copy = result.clone();
         let translate_disabled = matches!(self.status, Some(PageStatus::Working));
-        let output_box = div()
+        let source_chars = self.source.read(cx).value().chars().count();
+        let output_body = div()
             .id("translate-result-output")
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            .px(spacing.md)
-            .py(spacing.sm)
-            .rounded(theme.semantic.radius.md)
-            .border_1()
-            .border_color(colors.input)
-            .bg(theme.materials.window)
+            .p(spacing.md)
             .overflow_y_scroll()
             .when_some(result.clone(), |this, text| {
                 this.text_size(typography.sm.size)
@@ -243,240 +248,132 @@ impl Render for TranslatePage {
             })
             .when(result.is_none(), |this| {
                 this.flex()
-                    .flex_col()
                     .items_center()
                     .justify_center()
-                    .text_size(typography.xs.size)
-                    .text_color(colors.muted_foreground)
-                    .child(output_empty)
+                    .child(empty_state(Glyph::Translate, output_empty, &theme))
             });
 
-        div()
-            .size_full()
+        let header = header_bar(&theme)
+            .child(back_button("translate-back", &theme, move |window, cx| {
+                on_back(PluginEvent::Back, window, cx);
+            }))
+            .child(header_title(name, &theme))
+            .child(badge(direction_label, false, &theme))
+            .child(div().flex_1())
+            .child(button(
+                "translate-start",
+                translate_label,
+                Some(Glyph::Translate),
+                ButtonVariant::Primary,
+                translate_disabled,
+                &theme,
+                move |_, cx| {
+                    on_translate.update(cx, |page, cx| page.start_translation(cx));
+                },
+            ));
+
+        let status_tone = match &self.status {
+            Some(PageStatus::Working) => StatusTone::Accent,
+            Some(PageStatus::Copied) => StatusTone::Ok,
+            Some(PageStatus::Failed(_)) => StatusTone::Error,
+            None => StatusTone::Neutral,
+        };
+
+        let status_left = div()
             .flex()
-            .flex_col()
-            .font_family(typography.sans.clone())
-            .bg(theme.materials.window)
-            .text_color(colors.foreground)
+            .items_center()
+            .gap(spacing.xs)
+            .child(status_dot(status_tone, &theme))
             .child(
                 div()
-                    .px(spacing.xl)
-                    .pt(theme.metrics.header_top)
-                    .pb(theme.metrics.header_bottom)
-                    .flex()
-                    .items_center()
-                    .gap(spacing.md)
-                    .child(
-                        div()
-                            .id("translate-back")
-                            .size(theme.metrics.result_icon_box)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(theme.semantic.radius.md)
-                            .cursor_pointer()
-                            .hover(move |this| this.bg(theme.materials.hover))
-                            .on_click(move |_, window, cx| on_back(PluginEvent::Back, window, cx))
-                            .child(glyph(
-                                Glyph::ArrowLeft,
-                                theme.metrics.result_icon,
-                                colors.primary,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap(spacing.xxs)
-                            .child(
-                                div()
-                                    .text_size(typography.sm.size)
-                                    .line_height(typography.sm.line_height)
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .text_size(typography.xs.size)
-                                    .line_height(typography.xs.line_height)
-                                    .text_color(colors.muted_foreground)
-                                    .child(description),
-                            ),
-                    ),
-            )
+                    .text_color(if status_is_error {
+                        colors.destructive
+                    } else {
+                        colors.muted_foreground
+                    })
+                    .child(status.unwrap_or_else(|| description.to_owned())),
+            );
+
+        page_root(&theme)
+            .child(header)
+            .child(divider(&theme))
             .child(
                 div()
-                    .id("translate-page-scroll")
                     .flex_1()
                     .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .px(spacing.xl)
-                    .pb(spacing.lg)
+                    .p(spacing.md)
                     .flex()
-                    .flex_col()
                     .gap(spacing.md)
                     .child(
-                        div().flex().items_center().child(
-                            div()
-                                .text_size(typography.xs.size)
-                                .text_color(colors.primary)
-                                .child(direction_label),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
+                        card(&theme)
+                            .id("translate-source-input")
                             .flex_1()
+                            .min_w(px(0.))
                             .min_h(px(0.))
                             .flex()
                             .flex_col()
-                            .gap(spacing.xs)
+                            .overflow_hidden()
                             .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .gap(spacing.md)
-                                    .child(
-                                        div().flex_1().min_w(px(0.)).child(
-                                            div()
-                                                .h(px(34.))
-                                                .flex()
-                                                .items_center()
-                                                .child(section_label(source_label, theme.clone())),
-                                        ),
-                                    )
-                                    .child(div().w(px(68.)))
-                                    .child(
-                                        div().flex_1().min_w(px(0.)).child(
-                                            div()
-                                                .h(px(34.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_between()
-                                                .child(section_label(output_label, theme.clone()))
-                                                .when_some(result.clone(), |this, _| {
-                                                    this.child(action_button(
-                                                        "translate-copy",
-                                                        copy_label,
-                                                        false,
-                                                        theme.clone(),
-                                                        move |window, cx| {
-                                                            if let Some(text) =
-                                                                result_to_copy.clone()
-                                                            {
-                                                                let _ = on_copy.update(
-                                                                    cx,
-                                                                    |page, cx| {
-                                                                        page.status = Some(
-                                                                            PageStatus::Copied,
-                                                                        );
-                                                                        cx.notify();
-                                                                    },
-                                                                );
-                                                                copy_event(
-                                                                    PluginEvent::WriteClipboard(
-                                                                        text,
-                                                                    ),
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                            }
-                                                        },
-                                                    ))
-                                                }),
-                                        ),
-                                    ),
+                                card_header(source_label, &theme).child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(colors.muted_foreground.opacity(0.75))
+                                        .child(format!("{source_chars}")),
+                                ),
                             )
                             .child(
-                                div()
-                                    .w_full()
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .flex()
-                                    .gap(spacing.md)
-                                    .child(
-                                        div()
-                                            .id("translate-source-input")
-                                            .flex_1()
-                                            .min_w(px(0.))
-                                            .min_h(px(0.))
-                                            .flex()
-                                            .flex_col()
-                                            .rounded(theme.semantic.radius.md)
-                                            .border_1()
-                                            .border_color(colors.input)
-                                            .bg(theme.materials.surface)
-                                            .child(
-                                                Textarea::new(&self.source)
-                                                    .h(relative(1.))
-                                                    .px(spacing.md)
-                                                    .py(spacing.sm)
-                                                    .appearance(false)
-                                                    .bordered(false),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(68.))
-                                            .flex()
-                                            .flex_col()
-                                            .items_center()
-                                            .justify_center()
-                                            .gap(spacing.xs)
-                                            .child(
-                                                div()
-                                                    .id("translate-start")
-                                                    .size(px(34.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .rounded(theme.semantic.radius.md)
-                                                    .bg(colors.primary)
-                                                    .text_color(contrast_foreground(colors.primary))
-                                                    .text_size(typography.md.size)
-                                                    .when(!translate_disabled, |this| {
-                                                        this.cursor_pointer()
-                                                            .hover(|this| this.opacity(0.86))
-                                                    })
-                                                    .when(translate_disabled, |this| {
-                                                        this.opacity(0.6)
-                                                    })
-                                                    .on_click(move |_, _, cx| {
-                                                        if !translate_disabled {
-                                                            on_translate.update(cx, |page, cx| {
-                                                                page.start_translation(cx)
-                                                            });
-                                                        }
-                                                    })
-                                                    .child("→"),
-                                            )
-                                            .child(
-                                                div()
-                                                    .w_full()
-                                                    .text_center()
-                                                    .text_size(typography.xs.size)
-                                                    .text_color(colors.muted_foreground)
-                                                    .child(translate_label),
-                                            ),
-                                    )
-                                    .child(output_box),
+                                div().flex_1().min_h(px(0.)).child(
+                                    Textarea::new(&self.source)
+                                        .h(relative(1.))
+                                        .px(spacing.md)
+                                        .py(spacing.sm)
+                                        .appearance(false)
+                                        .bordered(false),
+                                ),
                             ),
                     )
                     .child(
-                        div()
-                            .h(px(34.))
+                        card(&theme)
+                            .flex_1()
+                            .min_w(px(0.))
+                            .min_h(px(0.))
                             .flex()
-                            .items_center()
-                            .text_size(typography.xs.size)
-                            .text_color(if status_is_error {
-                                colors.destructive
-                            } else {
-                                colors.muted_foreground
-                            })
-                            .child(status.unwrap_or_default()),
+                            .flex_col()
+                            .overflow_hidden()
+                            .child(card_header(output_label, &theme).when_some(
+                                result.clone(),
+                                |this, _| {
+                                    this.child(button(
+                                        "translate-copy",
+                                        copy_label,
+                                        Some(Glyph::Copy),
+                                        ButtonVariant::Ghost,
+                                        false,
+                                        &theme,
+                                        move |window, cx| {
+                                            if let Some(text) = result_to_copy.clone() {
+                                                let _ = on_copy.update(cx, |page, cx| {
+                                                    page.status = Some(PageStatus::Copied);
+                                                    cx.notify();
+                                                });
+                                                copy_event(
+                                                    PluginEvent::WriteClipboard(text),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        },
+                                    ))
+                                },
+                            ))
+                            .child(output_body),
                     ),
             )
+            .child(status_bar(
+                status_left,
+                kbd_hint(i18n.text(Message::SettingsKeyboardHint), &theme),
+                &theme,
+            ))
     }
 }
 
@@ -688,7 +585,7 @@ impl Render for TranslateSettingsPanel {
             .w_full()
             .flex()
             .flex_col()
-            .gap(spacing.lg)
+            .gap(spacing.md)
             .child(
                 div()
                     .w_full()
@@ -698,61 +595,34 @@ impl Render for TranslateSettingsPanel {
                     .gap(spacing.lg)
                     .child(setting_label(i18n.text(Message::TranslateProvider), &theme))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(spacing.xs)
-                            .p(spacing.xxs)
-                            .rounded(theme.semantic.radius.md)
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(theme.materials.surface)
-                            .children(provider_choices.into_iter().map(|(provider, message)| {
+                        segmented_group(&theme).children(provider_choices.into_iter().map(
+                            |(provider, message)| {
                                 let active = self.provider == provider;
                                 let provider_handler = panel.clone();
-                                div()
-                                    .id(format!("translate-provider-{}", provider.storage_key()))
-                                    .h(px(32.))
-                                    .px(spacing.md)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(theme.semantic.radius.md)
-                                    .cursor_pointer()
-                                    .bg(if active {
-                                        theme.materials.selection
-                                    } else {
-                                        theme.materials.window
-                                    })
-                                    .text_color(if active {
-                                        theme.materials.selection_foreground
-                                    } else {
-                                        colors.foreground
-                                    })
-                                    .text_size(typography.xs.size)
-                                    .font_weight(if active {
-                                        gpui_kit::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui_kit::FontWeight::NORMAL
-                                    })
-                                    .on_click(move |_, window, cx| {
+                                segmented_item(
+                                    format!("translate-provider-{}", provider.storage_key()),
+                                    i18n.text(message),
+                                    active,
+                                    &theme,
+                                    move |window, cx| {
                                         provider_handler.update(cx, |panel, cx| {
                                             panel.select_provider(provider, window, cx)
                                         });
-                                    })
-                                    .child(i18n.text(message))
-                            })),
+                                    },
+                                )
+                            },
+                        )),
                     ),
             )
             .child(field(
                 i18n.text(Message::TranslateEndpoint),
                 &self.endpoint,
-                theme.clone(),
+                &theme,
             ))
             .child(field(
                 i18n.text(Message::TranslateModel),
                 &self.model,
-                theme.clone(),
+                &theme,
             ))
             .child(
                 div()
@@ -762,16 +632,12 @@ impl Render for TranslateSettingsPanel {
                     .gap(spacing.xs)
                     .child(setting_label(i18n.text(Message::TranslateApiKey), &theme))
                     .child(
-                        div()
+                        input_frame(false, &theme)
                             .w_full()
-                            .h(px(40.))
+                            .h(theme.metrics.control_height)
                             .px(spacing.sm)
                             .flex()
                             .items_center()
-                            .rounded(theme.semantic.radius.md)
-                            .border_1()
-                            .border_color(colors.input)
-                            .bg(theme.materials.surface)
                             .child(
                                 Input::new(&self.api_key)
                                     .appearance(false)
@@ -793,11 +659,13 @@ impl Render for TranslateSettingsPanel {
                     .flex()
                     .items_center()
                     .gap(spacing.md)
-                    .child(action_button(
+                    .child(button(
                         "translate-save-and-test",
                         i18n.text(Message::TranslateSaveAndTest),
-                        true,
-                        theme.clone(),
+                        None,
+                        ButtonVariant::Primary,
+                        false,
+                        &theme,
                         move |window, cx| {
                             panel.update(cx, |panel, cx| panel.start_test(window, cx));
                         },
@@ -825,7 +693,7 @@ impl Render for TranslateSettingsPanel {
     }
 }
 
-fn section_label(label: &'static str, theme: AppTheme) -> impl IntoElement {
+fn setting_label(label: &'static str, theme: &AppTheme) -> impl IntoElement {
     div()
         .text_size(theme.semantic.typography.xs.size)
         .font_weight(gpui_kit::FontWeight::MEDIUM)
@@ -833,70 +701,22 @@ fn section_label(label: &'static str, theme: AppTheme) -> impl IntoElement {
         .child(label)
 }
 
-fn setting_label(label: &'static str, theme: &AppTheme) -> impl IntoElement {
-    div()
-        .text_size(theme.semantic.typography.sm.size)
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
-        .text_color(theme.semantic.colors.foreground)
-        .child(label)
-}
-
-fn field(label: &'static str, input: &Entity<InputState>, theme: AppTheme) -> impl IntoElement {
+fn field(label: &'static str, input: &Entity<InputState>, theme: &AppTheme) -> impl IntoElement {
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap(theme.semantic.spacing.xs)
-        .child(setting_label(label, &theme))
+        .child(setting_label(label, theme))
         .child(
-            div()
+            input_frame(false, theme)
                 .w_full()
-                .h(px(40.))
+                .h(theme.metrics.control_height)
                 .px(theme.semantic.spacing.sm)
                 .flex()
                 .items_center()
-                .rounded(theme.semantic.radius.md)
-                .border_1()
-                .border_color(theme.semantic.colors.input)
-                .bg(theme.materials.surface)
                 .child(Input::new(input).appearance(false).w_full().bordered(false)),
         )
-}
-
-fn action_button(
-    id: &'static str,
-    label: &'static str,
-    primary: bool,
-    theme: AppTheme,
-    action: impl Fn(&mut Window, &mut App) + 'static,
-) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let background = if primary {
-        colors.primary
-    } else {
-        theme.materials.control
-    };
-    let foreground = if primary {
-        contrast_foreground(background)
-    } else {
-        colors.foreground
-    };
-    div()
-        .id(id)
-        .h(px(34.))
-        .px(theme.semantic.spacing.md)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(theme.semantic.spacing.xs)
-        .rounded(theme.semantic.radius.md)
-        .bg(background)
-        .text_color(foreground)
-        .text_size(theme.semantic.typography.xs.size)
-        .cursor_pointer()
-        .hover(move |this| this.opacity(0.86))
-        .on_click(move |_, window, cx| action(window, cx))
-        .child(label)
 }
 
 fn localized_error(locale: Locale, error: String) -> String {

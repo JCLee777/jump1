@@ -3,10 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    component::{
-        input::{Input, InputState, NumberInput},
-        switch::Switch,
-    },
+    component::input::{Input, InputState, NumberInput},
     prelude::*,
     *,
 };
@@ -14,12 +11,19 @@ use gpui_kit::{
 use crate::{
     hotkey,
     i18n::{I18n, Locale, Message},
-    icon::{Glyph, glyph},
+    icon::{Glyph, tinted_badge},
     plugin::{
         PluginId,
         shortcuts::{ShortcutBinding, ShortcutBindingEvent},
     },
     theme::{AccentColor, AppTheme, PanelSizePreset},
+    ui::{
+        button::{ButtonVariant, button, segmented_group, segmented_item},
+        list::{badge, section_heading},
+        shell::{back_button, divider, header_title, kbd_hint},
+        surface::{card, input_frame},
+        toggle::toggle_switch,
+    },
     update::{UpdateStatus, is_newer_version},
 };
 
@@ -111,53 +115,31 @@ pub fn render(
                 .h_full()
                 .flex()
                 .flex_col()
-                .px(spacing.md)
+                .px(spacing.sm)
                 .pt(theme.metrics.header_top)
-                .pb(spacing.md)
+                .pb(spacing.sm)
                 .border_r_1()
-                .border_color(colors.border)
+                .border_color(theme.materials.divider)
                 .bg(theme.materials.sidebar)
                 .child(
                     div()
-                        .h(px(44.))
+                        .h(px(36.))
+                        .px(spacing.xs)
                         .flex()
                         .items_center()
                         .gap(spacing.sm)
-                        .mb(spacing.md)
-                        .child(
-                            div()
-                                .id("settings-back")
-                                .size(px(30.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme.semantic.radius.md)
-                                .cursor_pointer()
-                                .hover(move |this| this.bg(theme.materials.hover))
-                                .on_click(move |_, window, cx| on_back(window, cx))
-                                .child(glyph(
-                                    Glyph::ArrowLeft,
-                                    theme.metrics.result_icon,
-                                    colors.primary,
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_size(typography.sm.size)
-                                .line_height(typography.sm.line_height)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(i18n.text(Message::SettingsName)),
-                        ),
+                        .mb(spacing.sm)
+                        .child(back_button("settings-back", theme, move |window, cx| {
+                            on_back(window, cx);
+                        }))
+                        .child(header_title(i18n.text(Message::SettingsName), theme)),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(spacing.xs)
-                        .child(sidebar_group_heading(
-                            i18n.text(Message::SettingsSystem),
-                            theme,
-                        ))
+                        .gap(px(2.))
+                        .child(section_heading(i18n.text(Message::SettingsSystem), theme))
                         .child(sidebar_item(
                             "settings-general",
                             i18n.text(Message::SettingsGeneral),
@@ -176,11 +158,8 @@ pub fn render(
                             &on_section,
                             theme,
                         ))
-                        .child(div().h(spacing.md))
-                        .child(sidebar_group_heading(
-                            i18n.text(Message::SettingsPlugins),
-                            theme,
-                        ))
+                        .child(div().h(spacing.sm))
+                        .child(section_heading(i18n.text(Message::SettingsPlugins), theme))
                         .children(plugin_ids.into_iter().map(|plugin| {
                             let (title, _, icon) = plugin_presentation(plugin, i18n);
                             sidebar_item(
@@ -197,12 +176,19 @@ pub fn render(
                 .child(div().flex_1())
                 .child(
                     div()
-                        .px(spacing.sm)
-                        .pb(spacing.xs)
-                        .text_size(typography.xs.size)
-                        .line_height(typography.xs.line_height)
-                        .text_color(colors.muted_foreground)
-                        .child(i18n.text(Message::SettingsKeyboardHint)),
+                        .px(spacing.xs)
+                        .pt(spacing.sm)
+                        .border_t_1()
+                        .border_color(theme.materials.divider)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(badge(
+                            format!("v{}", env!("CARGO_PKG_VERSION")),
+                            false,
+                            theme,
+                        ))
+                        .child(kbd_hint(i18n.text(Message::SettingsKeyboardHint), theme)),
                 ),
         )
         .child(
@@ -214,7 +200,7 @@ pub fn render(
                 .flex_col()
                 .px(spacing.xl)
                 .pt(theme.metrics.header_top)
-                .gap(spacing.lg)
+                .gap(spacing.md)
                 .child(content_heading(content_title, content_description, theme))
                 .child(
                     div()
@@ -229,14 +215,9 @@ pub fn render(
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap(spacing.lg)
+                                    .gap(spacing.md)
                                     .child(
-                                        div()
-                                            .w_full()
-                                            .rounded(theme.semantic.radius.lg)
-                                            .border_1()
-                                            .border_color(colors.border)
-                                            .bg(theme.materials.surface)
+                                        card(theme)
                                             .child(setting_row(
                                                 i18n.text(Message::SettingsTheme),
                                                 [
@@ -257,24 +238,14 @@ pub fn render(
                                                 &on_change,
                                                 theme,
                                             ))
-                                            .child(
-                                                div()
-                                                    .h(theme.metrics.divider)
-                                                    .ml(spacing.lg)
-                                                    .bg(colors.border),
-                                            )
+                                            .child(inset_divider(theme))
                                             .child(accent_color_row(
                                                 system.accent_color(),
                                                 i18n,
                                                 &on_change,
                                                 theme,
                                             ))
-                                            .child(
-                                                div()
-                                                    .h(theme.metrics.divider)
-                                                    .ml(spacing.lg)
-                                                    .bg(colors.border),
-                                            )
+                                            .child(inset_divider(theme))
                                             .child(setting_row(
                                                 i18n.text(Message::SettingsLanguage),
                                                 [
@@ -291,12 +262,7 @@ pub fn render(
                                                 &on_change,
                                                 theme,
                                             ))
-                                            .child(
-                                                div()
-                                                    .h(theme.metrics.divider)
-                                                    .ml(spacing.lg)
-                                                    .bg(colors.border),
-                                            )
+                                            .child(inset_divider(theme))
                                             .child(setting_row(
                                                 i18n.text(Message::SettingsPanelSize),
                                                 [
@@ -333,12 +299,7 @@ pub fn render(
                                                     ))
                                                 },
                                             )
-                                            .child(
-                                                div()
-                                                    .h(theme.metrics.divider)
-                                                    .ml(spacing.lg)
-                                                    .bg(colors.border),
-                                            )
+                                            .child(inset_divider(theme))
                                             .child(boolean_setting_row(
                                                 "settings-launch-at-login",
                                                 i18n.text(Message::SettingsLaunchAtLogin),
@@ -376,7 +337,7 @@ pub fn render(
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap(spacing.lg)
+                                    .gap(spacing.md)
                                     .children(
                                         plugin_settings
                                             .into_iter()
@@ -387,16 +348,9 @@ pub fn render(
                                     )
                                     .when(plugin == PluginId::Translate, |this| {
                                         this.child(
-                                            div()
-                                                .w_full()
-                                                .p(spacing.lg)
-                                                .rounded(theme.semantic.radius.lg)
-                                                .border_1()
-                                                .border_color(colors.border)
-                                                .bg(theme.materials.surface)
-                                                .child(
-                                                    translate_settings.clone().into_any_element(),
-                                                ),
+                                            card(theme).p(spacing.md).child(
+                                                translate_settings.clone().into_any_element(),
+                                            ),
                                         )
                                     }),
                             )
@@ -416,6 +370,13 @@ pub fn render(
                 ),
         )
         .into_any_element()
+}
+
+fn inset_divider(theme: &AppTheme) -> Div {
+    div()
+        .h(theme.metrics.divider)
+        .ml(theme.semantic.spacing.md)
+        .bg(theme.materials.divider)
 }
 
 fn update_panel(
@@ -466,16 +427,11 @@ fn update_panel(
     };
     let check_callback = on_check.clone();
 
-    let mut panel = div()
-        .w_full()
+    let mut panel = card(theme)
         .flex()
         .flex_col()
         .gap(spacing.sm)
         .p(spacing.md)
-        .rounded(theme.semantic.radius.lg)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.surface)
         .child(
             div()
                 .flex()
@@ -486,10 +442,10 @@ fn update_panel(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(spacing.xs)
+                        .gap(spacing.xxs)
                         .child(
                             div()
-                                .text_size(typography.md.size)
+                                .text_size(typography.sm.size)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(i18n.text(Message::SettingsUpdatesTitle)),
                         )
@@ -503,26 +459,15 @@ fn update_panel(
                                 )),
                         ),
                 )
-                .child(
-                    div()
-                        .id("settings-check-updates")
-                        .h(px(32.))
-                        .px(spacing.md)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme.semantic.radius.md)
-                        .border_1()
-                        .border_color(colors.border)
-                        .bg(theme.materials.window)
-                        .text_size(typography.xs.size)
-                        .when(!is_busy, |this| {
-                            this.cursor_pointer()
-                                .hover(move |this| this.bg(theme.materials.hover))
-                                .on_click(move |_, window, cx| check_callback(window, cx))
-                        })
-                        .child(check_label),
-                ),
+                .child(button(
+                    "settings-check-updates",
+                    check_label,
+                    None,
+                    ButtonVariant::Secondary,
+                    is_busy,
+                    theme,
+                    move |window, cx| check_callback(window, cx),
+                )),
         )
         .child(
             div()
@@ -573,41 +518,52 @@ fn update_panel(
                 UpdateButtonAction::OpenRelease(release.release_url.clone()),
             ),
         };
-        let mut update_button = div()
-            .id("settings-update-action")
-            .h(px(28.))
-            .px(spacing.sm)
-            .flex()
-            .items_center()
-            .rounded(theme.semantic.radius.md)
-            .bg(colors.accent)
-            .text_color(colors.accent_foreground)
-            .text_size(typography.xs.size)
-            .child(button_label);
-        update_button = match button_action {
+        let update_button = match button_action {
             UpdateButtonAction::OpenRelease(url) => {
                 let callback = on_open_release.clone();
-                update_button
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| callback(url.clone(), window, cx))
+                button(
+                    "settings-update-action",
+                    button_label,
+                    None,
+                    ButtonVariant::Primary,
+                    false,
+                    theme,
+                    move |window, cx| callback(url.clone(), window, cx),
+                )
             }
             UpdateButtonAction::Download(version, url) => {
                 let callback = on_download_update.clone();
-                update_button
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| {
-                        callback(version.clone(), url.clone(), window, cx)
-                    })
+                button(
+                    "settings-update-action",
+                    button_label,
+                    None,
+                    ButtonVariant::Primary,
+                    false,
+                    theme,
+                    move |window, cx| callback(version.clone(), url.clone(), window, cx),
+                )
             }
             UpdateButtonAction::Install(version, package_path) => {
                 let callback = on_install_update.clone();
-                update_button
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| {
-                        callback(version.clone(), package_path.clone(), window, cx)
-                    })
+                button(
+                    "settings-update-action",
+                    button_label,
+                    None,
+                    ButtonVariant::Primary,
+                    false,
+                    theme,
+                    move |window, cx| callback(version.clone(), package_path.clone(), window, cx),
+                )
             }
-            UpdateButtonAction::Disabled => update_button,
+            UpdateButtonAction::Disabled => button(
+                "settings-update-action",
+                button_label,
+                None,
+                ButtonVariant::Primary,
+                true,
+                theme,
+                |_, _| {},
+            ),
         };
 
         panel = panel.child(
@@ -619,7 +575,7 @@ fn update_panel(
                 .child(
                     div()
                         .text_size(typography.xs.size)
-                        .text_color(colors.primary)
+                        .text_color(colors.accent)
                         .font_weight(FontWeight::MEDIUM)
                         .child(format!(
                             "v{}",
@@ -634,27 +590,25 @@ fn update_panel(
 
         let notes = release.notes.for_locale(i18n.locale());
         if !notes.is_empty() && has_update {
-            panel = panel
-                .child(div().h(theme.metrics.divider).bg(colors.border))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(spacing.xs)
-                        .child(
-                            div()
-                                .text_size(typography.xs.size)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(i18n.text(Message::SettingsReleaseNotes)),
-                        )
-                        .child(
-                            div()
-                                .text_size(typography.xs.size)
-                                .line_height(typography.xs.line_height)
-                                .text_color(colors.muted_foreground)
-                                .child(notes.to_owned()),
-                        ),
-                );
+            panel = panel.child(divider(theme)).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(spacing.xs)
+                    .child(
+                        div()
+                            .text_size(typography.xs.size)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(i18n.text(Message::SettingsReleaseNotes)),
+                    )
+                    .child(
+                        div()
+                            .text_size(typography.xs.size)
+                            .line_height(typography.xs.line_height)
+                            .text_color(colors.muted_foreground)
+                            .child(notes.to_owned()),
+                    ),
+            );
         }
     }
 
@@ -712,20 +666,6 @@ fn plugin_presentation(plugin: PluginId, i18n: &I18n) -> (&'static str, &'static
     (i18n.text(title), i18n.text(description), icon)
 }
 
-fn sidebar_group_heading(title: &'static str, theme: &AppTheme) -> impl IntoElement {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    div()
-        .px(spacing.sm)
-        .py(spacing.xs)
-        .text_size(typography.xs.size)
-        .line_height(typography.xs.line_height)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.muted_foreground)
-        .child(title)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn sidebar_item(
     id: &'static str,
@@ -742,18 +682,17 @@ fn sidebar_item(
     let callback = on_section.clone();
     let selected_background = theme.materials.selection;
     let selected_foreground = theme.materials.selection_foreground;
-    let selected_control_background = theme.materials.selection_control;
     let hover_background = theme.materials.hover;
 
     div()
         .id(id)
         .w_full()
         .h(theme.metrics.settings_sidebar_item_height)
-        .px(spacing.sm)
+        .px(px(8.))
         .flex()
         .items_center()
-        .gap(spacing.md)
-        .rounded(theme.semantic.radius.md)
+        .gap(spacing.sm)
+        .rounded(px(7.))
         .cursor_pointer()
         .bg(if active {
             selected_background
@@ -773,36 +712,21 @@ fn sidebar_item(
             })
         })
         .on_click(move |_, window, cx| callback(section, window, cx))
+        .child(tinted_badge(
+            icon,
+            theme.metrics.settings_sidebar_icon_box,
+            theme.metrics.settings_sidebar_icon,
+            active,
+            theme,
+        ))
         .child(
             div()
-                .size(theme.metrics.settings_sidebar_icon_box)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme.semantic.radius.md)
-                .bg(if active {
-                    selected_control_background
-                } else {
-                    theme.materials.control
-                })
-                .child(glyph(
-                    icon,
-                    theme.metrics.settings_sidebar_icon,
-                    if active {
-                        selected_foreground
-                    } else {
-                        colors.primary
-                    },
-                )),
-        )
-        .child(
-            div()
-                .text_size(typography.sm.size)
+                .text_size(px(13.))
                 .line_height(typography.sm.line_height)
                 .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
                     FontWeight::MEDIUM
+                } else {
+                    FontWeight::NORMAL
                 })
                 .child(title),
         )
@@ -820,19 +744,18 @@ fn content_heading(
     div()
         .flex()
         .flex_col()
-        .gap(spacing.xs)
-        .mb(spacing.sm)
+        .gap(spacing.xxs)
         .child(
             div()
-                .text_size(typography.xl.size)
-                .line_height(typography.xl.line_height)
-                .font_weight(FontWeight::BOLD)
+                .text_size(typography.lg.size)
+                .line_height(typography.lg.line_height)
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
         .child(
             div()
-                .text_size(typography.sm.size)
-                .line_height(typography.sm.line_height)
+                .text_size(typography.xs.size)
+                .line_height(typography.xs.line_height)
                 .text_color(colors.muted_foreground)
                 .child(description),
         )
@@ -875,11 +798,9 @@ fn accent_color_row(
     on_change: &ChangeHandler,
     theme: &AppTheme,
 ) -> impl IntoElement {
-    let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
     let typography = &theme.semantic.typography;
     let options = [
-        AccentColor::Default,
         AccentColor::Blue,
         AccentColor::Purple,
         AccentColor::Pink,
@@ -910,7 +831,7 @@ fn accent_color_row(
                 .gap(spacing.xs)
                 .children(options.into_iter().map(|accent| {
                     let active = accent == selected;
-                    let color = accent.color().unwrap_or(colors.muted_foreground);
+                    let color = accent.color();
                     let callback = on_change.clone();
                     div()
                         .id(format!("accent-color-{}", accent.key()))
@@ -918,10 +839,17 @@ fn accent_color_row(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(theme.semantic.radius.full)
-                        .border_1()
-                        .border_color(if active { colors.accent } else { colors.border })
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if active { color } else { transparent_black() })
                         .cursor_pointer()
+                        .hover(move |this| {
+                            if active {
+                                this
+                            } else {
+                                this.bg(theme.materials.hover)
+                            }
+                        })
                         .on_click(move |_, window, cx| {
                             callback(
                                 SettingsChange::System(SystemChange::AccentColor(accent)),
@@ -932,8 +860,9 @@ fn accent_color_row(
                         .child(
                             div()
                                 .size(theme.metrics.accent_swatch_size)
-                                .rounded(theme.semantic.radius.full)
-                                .bg(color),
+                                .rounded_full()
+                                .bg(color)
+                                .shadow_xs(),
                         )
                         .into_any_element()
                 })),
@@ -1054,14 +983,14 @@ fn boolean_setting_row(
                         .child(description),
                 ),
         )
-        .child(
-            Switch::new(id)
-                .checked(checked)
-                .accessibility_label(title)
-                .on_click(move |checked, window, cx| {
-                    callback(SettingsChange::System(change(*checked)), window, cx)
-                }),
-        )
+        .child(toggle_switch(
+            id,
+            checked,
+            theme,
+            move |checked, window, cx| {
+                callback(SettingsChange::System(change(checked)), window, cx)
+            },
+        ))
 }
 
 fn segmented_options<T: Copy + Eq + 'static, const N: usize>(
@@ -1073,64 +1002,13 @@ fn segmented_options<T: Copy + Eq + 'static, const N: usize>(
 where
     SettingsChange: From<T>,
 {
-    let colors = theme.semantic.colors;
-    let spacing = theme.semantic.spacing;
-    let typography = &theme.semantic.typography;
-    let selected_background = theme.materials.selection;
-    let selected_foreground = theme.materials.selection_foreground;
-    let hover_background = theme.materials.hover;
-
-    div()
-        .flex()
-        .items_center()
-        .gap(spacing.xxs)
-        .p(spacing.xxs)
-        .rounded(theme.semantic.radius.md)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.window)
-        .children(options.into_iter().map(|(value, label)| {
-            let active = value == selected;
-            let callback = on_change.clone();
-            div()
-                .id(label)
-                .h(px(30.))
-                .px(spacing.md)
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme.semantic.radius.md)
-                .cursor_pointer()
-                .bg(if active {
-                    selected_background
-                } else {
-                    transparent_black()
-                })
-                .text_color(if active {
-                    selected_foreground
-                } else {
-                    colors.foreground
-                })
-                .hover(move |this| {
-                    this.bg(if active {
-                        selected_background
-                    } else {
-                        hover_background
-                    })
-                })
-                .on_click(move |_, window, cx| callback(SettingsChange::from(value), window, cx))
-                .child(
-                    div()
-                        .text_size(typography.xs.size)
-                        .line_height(typography.xs.line_height)
-                        .font_weight(if active {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .child(label),
-                )
-        }))
+    segmented_group(theme).children(options.into_iter().map(|(value, label)| {
+        let active = value == selected;
+        let callback = on_change.clone();
+        segmented_item(label, label, active, theme, move |window, cx| {
+            callback(SettingsChange::from(value), window, cx)
+        })
+    }))
 }
 
 fn plugin_setting_row(
@@ -1141,30 +1019,21 @@ fn plugin_setting_row(
     let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
     let typography = &theme.semantic.typography;
-    let selected_background = theme.materials.selection;
-    let selected_foreground = theme.materials.selection_foreground;
-    let hover_background = theme.materials.hover;
     let plugin = setting.plugin;
     let key = setting.key;
     let visibility_setting = setting.options.len() == 2
         && setting.options.iter().any(|(value, _)| value == "show")
         && setting.options.iter().any(|(value, _)| value == "hide");
     let is_visible = setting.selected == "show";
-    let accessibility_title = setting.title.clone();
 
-    div()
-        .w_full()
-        .min_h(px(76.))
-        .px(spacing.lg)
-        .py(spacing.md)
+    card(theme)
+        .min_h(theme.metrics.setting_row_height)
+        .px(spacing.md)
+        .py(spacing.sm)
         .flex()
         .items_center()
         .justify_between()
-        .gap(spacing.xl)
-        .rounded(theme.semantic.radius.lg)
-        .border_1()
-        .border_color(colors.border)
-        .bg(theme.materials.surface)
+        .gap(spacing.lg)
         .child(
             div()
                 .flex_1()
@@ -1191,83 +1060,49 @@ fn plugin_setting_row(
             div()
                 .when(visibility_setting, |this| {
                     let callback = on_change.clone();
-                    this.flex().items_center().child(
-                        Switch::new(format!("setting-{key}"))
-                            .checked(is_visible)
-                            .accessibility_label(accessibility_title)
-                            .on_click(move |checked, window, cx| {
-                                callback(
-                                    SettingsChange::Plugin {
-                                        plugin,
-                                        key: key.to_owned(),
-                                        value: if *checked { "show" } else { "hide" }.to_owned(),
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    )
+                    this.flex().items_center().child(toggle_switch(
+                        format!("setting-{key}"),
+                        is_visible,
+                        theme,
+                        move |checked, window, cx| {
+                            callback(
+                                SettingsChange::Plugin {
+                                    plugin,
+                                    key: key.to_owned(),
+                                    value: if checked { "show" } else { "hide" }.to_owned(),
+                                },
+                                window,
+                                cx,
+                            )
+                        },
+                    ))
                 })
                 .when(!visibility_setting, |this| {
-                    this.flex()
-                        .items_center()
-                        .gap(spacing.xxs)
-                        .p(spacing.xxs)
-                        .rounded(theme.semantic.radius.md)
-                        .border_1()
-                        .border_color(colors.border)
-                        .bg(theme.materials.window)
-                        .children(setting.options.into_iter().map(|(value, label)| {
-                            let active = value == setting.selected;
-                            let callback = on_change.clone();
-                            div()
-                                .id(format!("setting-{key}-{value}"))
-                                .h(px(30.))
-                                .px(spacing.md)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme.semantic.radius.md)
-                                .cursor_pointer()
-                                .bg(if active {
-                                    selected_background
-                                } else {
-                                    transparent_black()
-                                })
-                                .text_color(if active {
-                                    selected_foreground
-                                } else {
-                                    colors.foreground
-                                })
-                                .hover(move |this| {
-                                    this.bg(if active {
-                                        selected_background
-                                    } else {
-                                        hover_background
-                                    })
-                                })
-                                .on_click(move |_, window, cx| {
-                                    callback(
-                                        SettingsChange::Plugin {
-                                            plugin,
-                                            key: key.to_owned(),
-                                            value: value.clone(),
-                                        },
-                                        window,
-                                        cx,
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .text_size(typography.xs.size)
-                                        .font_weight(if active {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::NORMAL
-                                        })
-                                        .child(label),
+                    this.child(
+                        segmented_group(theme).children(setting.options.into_iter().map(
+                            |(value, label)| {
+                                let active = value == setting.selected;
+                                let callback = on_change.clone();
+                                segmented_item(
+                                    format!("setting-{key}-{value}"),
+                                    label,
+                                    active,
+                                    theme,
+                                    move |window, cx| {
+                                        callback(
+                                            SettingsChange::Plugin {
+                                                plugin,
+                                                key: key.to_owned(),
+                                                value: value.clone(),
+                                            },
+                                            window,
+                                            cx,
+                                        )
+                                    },
                                 )
-                        }))
+                            },
+                        )),
+                    )
                 }),
         )
 }
@@ -1291,7 +1126,7 @@ fn shortcut_bindings_panel(
     div()
         .flex()
         .flex_col()
-        .gap(spacing.lg)
+        .gap(spacing.sm)
         .child(
             div()
                 .w_full()
@@ -1301,7 +1136,7 @@ fn shortcut_bindings_panel(
                 .px(spacing.md)
                 .text_size(typography.xs.size)
                 .line_height(typography.xs.line_height)
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.muted_foreground)
                 .child(
                     div()
@@ -1319,15 +1154,10 @@ fn shortcut_bindings_panel(
                         .text_center()
                         .child(i18n.text(Message::ShortcutAutoCopyColumn)),
                 )
-                .child(div().w(px(30.))),
+                .child(div().w(theme.metrics.toolbar_button_height)),
         )
         .child(
-            div()
-                .w_full()
-                .rounded(theme.semantic.radius.lg)
-                .border_1()
-                .border_color(colors.border)
-                .bg(theme.materials.surface)
+            card(theme)
                 .when(bindings.is_empty(), |this| {
                     this.child(
                         div()
@@ -1351,22 +1181,15 @@ fn shortcut_bindings_panel(
                     )
                 })),
         )
-        .child(
-            div()
-                .id("shortcut-binding-add")
-                .h(px(34.))
-                .px(spacing.md)
-                .flex()
-                .items_center()
-                .self_start()
-                .rounded(theme.semantic.radius.md)
-                .border_1()
-                .border_color(colors.border)
-                .cursor_pointer()
-                .hover(move |this| this.bg(theme.materials.hover))
-                .on_click(move |_, window, cx| add_handler(ShortcutBindingEvent::Add, window, cx))
-                .child(i18n.text(Message::ShortcutBindingAdd)),
-        )
+        .child(div().flex().child(button(
+            "shortcut-binding-add",
+            i18n.text(Message::ShortcutBindingAdd),
+            None,
+            ButtonVariant::Secondary,
+            false,
+            theme,
+            move |window, cx| add_handler(ShortcutBindingEvent::Add, window, cx),
+        )))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1405,38 +1228,30 @@ fn shortcut_binding_row(
 
     div()
         .w_full()
-        .min_h(px(58.))
+        .min_h(px(50.))
         .px(spacing.md)
         .flex()
         .items_center()
         .gap(spacing.sm)
         .border_b_1()
-        .border_color(colors.border)
+        .border_color(theme.materials.divider)
         .child(
-            div()
+            input_frame(recording || conflicted, theme)
                 .id(format!("shortcut-record-{id}"))
                 .w(theme.metrics.shortcut_key_width)
-                .h(px(34.))
+                .h(theme.metrics.control_height)
                 .px(spacing.sm)
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(theme.semantic.radius.md)
-                .border_1()
-                .border_color(if conflicted {
-                    colors.primary
-                } else if recording {
-                    colors.primary
-                } else {
-                    colors.input
-                })
-                .bg(theme.materials.window)
+                .when(conflicted, |this| this.border_color(colors.destructive))
                 .cursor_pointer()
+                .font_family(typography.mono.clone())
                 .text_size(typography.xs.size)
                 .text_color(if conflicted {
-                    colors.primary
+                    colors.destructive
                 } else if recording {
-                    colors.primary
+                    colors.accent
                 } else {
                     colors.foreground
                 })
@@ -1446,22 +1261,14 @@ fn shortcut_binding_row(
                 .child(shortcut),
         )
         .child(
-            div()
+            input_frame(editing, theme)
                 .id(format!("shortcut-query-{id}"))
-                .h(px(34.))
+                .h(theme.metrics.control_height)
                 .flex_1()
                 .min_w(px(0.))
                 .px(spacing.sm)
                 .flex()
                 .items_center()
-                .rounded(theme.semantic.radius.md)
-                .border_1()
-                .border_color(if editing {
-                    colors.primary
-                } else {
-                    colors.input
-                })
-                .bg(theme.materials.surface)
                 .cursor_text()
                 .on_click(move |_, window, cx| {
                     edit_handler(ShortcutBindingEvent::EditQuery(id), window, cx)
@@ -1494,30 +1301,29 @@ fn shortcut_binding_row(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    Switch::new(format!("shortcut-copy-{id}"))
-                        .checked(binding.auto_copy)
-                        .accessibility_label(i18n.text(Message::ShortcutAutoCopyColumn))
-                        .on_click(move |checked, window, cx| {
-                            copy_handler(
-                                ShortcutBindingEvent::SetAutoCopy(id, *checked),
-                                window,
-                                cx,
-                            )
-                        }),
-                ),
+                .child(toggle_switch(
+                    format!("shortcut-copy-{id}"),
+                    binding.auto_copy,
+                    theme,
+                    move |checked, window, cx| {
+                        copy_handler(ShortcutBindingEvent::SetAutoCopy(id, checked), window, cx)
+                    },
+                )),
         )
         .child(
             div()
                 .id(format!("shortcut-remove-{id}"))
-                .size(px(30.))
+                .size(theme.metrics.toolbar_button_height)
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(theme.semantic.radius.md)
                 .cursor_pointer()
                 .text_color(colors.muted_foreground)
-                .hover(move |this| this.bg(theme.materials.hover).text_color(colors.foreground))
+                .hover(move |this| {
+                    this.bg(colors.destructive.opacity(0.12))
+                        .text_color(colors.destructive)
+                })
                 .on_click(move |_, window, cx| {
                     remove_handler(ShortcutBindingEvent::Remove(id), window, cx)
                 })
