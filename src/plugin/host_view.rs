@@ -57,6 +57,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let sort_handler = ctx.on_event.clone();
             let filter_handler = ctx.on_event.clone();
             let favorite_handler = ctx.on_event.clone();
+            let preview_handler = ctx.on_event.clone();
             let clear_handler = ctx.on_event.clone();
             let url_handler = ctx.on_event.clone();
             let on_back: clipboard_view::BackHandler = Rc::new(move |window, cx| {
@@ -74,6 +75,10 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let on_toggle_favorite: clipboard_view::FavoriteHandler =
                 Rc::new(move |index, window, cx| {
                     favorite_handler(PluginEvent::ToggleClipboardFavorite(index), window, cx);
+                });
+            let on_toggle_preview: clipboard_view::PreviewToggleHandler =
+                Rc::new(move |window, cx| {
+                    preview_handler(PluginEvent::ToggleClipboardPreview, window, cx);
                 });
             let on_clear: clipboard_view::ClearHandler = Rc::new(move |window, cx| {
                 clear_handler(PluginEvent::ClearClipboard, window, cx);
@@ -101,6 +106,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_sort,
                 on_filter,
                 on_toggle_favorite,
+                on_toggle_preview,
                 on_clear,
                 on_open_url,
             )

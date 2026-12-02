@@ -9,6 +9,22 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.31] - 2026-12-02
+
+### 简体中文
+
+- 修复深色模式下侧边栏与内容区明暗割裂、卡片与输入框边界不清晰的问题，优化深色画布、卡片与凹陷输入框层级。
+- 工具栏纯图标按钮新增悬停提示（Tooltip）；JSON 与 YAML 对比模式新增差异计数显示（如 `1 / 3`）；剪切板顶栏新增预览开关按钮。
+- 修复长结果列表滚动时单项行高被压缩不一致的问题，并将列表行高调整为更舒适的 50px。
+- 修复 YAML / JSON 编辑器为空时点击格式化出现 `null` 或报错的问题；清理设置页快捷键列表底部的多余分割线并统一自定义尺寸输入框背景。
+
+### English
+
+- Fixed dark mode contrast and layering across the sidebar, grouped cards, and recessed input frames.
+- Added macOS-style hover tooltips to toolbar icon buttons, added a difference counter (e.g. `1 / 3`) in JSON/YAML compare mode, and added a preview toggle button in the Clipboard header.
+- Fixed list rows shrinking unevenly when search results overflow, and adjusted row height to a more comfortable 50px.
+- Fixed formatting empty YAML/JSON editors inserting `null` or reporting an error; removed the trailing divider on the last shortcut row and aligned panel size number inputs.
+
 ## [0.1.30] - 2026-12-02
 
 ### 简体中文

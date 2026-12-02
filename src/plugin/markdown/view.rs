@@ -325,6 +325,7 @@ impl Render for MarkdownPage {
             .child(icon_button(
                 "markdown-import",
                 Glyph::Clipboard,
+                Some(i18n.text(Message::MarkdownImportClipboard)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -333,6 +334,7 @@ impl Render for MarkdownPage {
             .child(icon_button(
                 "markdown-copy",
                 Glyph::Copy,
+                Some(i18n.text(Message::MarkdownCopy)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -341,6 +343,7 @@ impl Render for MarkdownPage {
             .child(icon_button(
                 "markdown-clear",
                 Glyph::Trash,
+                Some(i18n.text(Message::MarkdownClear)),
                 ButtonVariant::DangerGhost,
                 false,
                 &theme,

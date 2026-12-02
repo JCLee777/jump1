@@ -117,6 +117,7 @@ pub enum PluginEvent {
     ClipboardSort(clipboard::ClipboardSortMode),
     ClipboardFilter(clipboard::ClipboardFilterMode),
     ToggleClipboardFavorite(usize),
+    ToggleClipboardPreview,
     ClearClipboard,
     WriteClipboard(String),
     ImportClipboard(PluginId),

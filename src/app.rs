@@ -708,6 +708,14 @@ impl Jump1Shell {
                     cx.notify();
                 }
             }
+            PluginEvent::ToggleClipboardPreview => {
+                if self.plugins.clipboard().preview_open() {
+                    self.close_clipboard_preview_and_focus_input(window, cx);
+                } else {
+                    self.plugins.open_clipboard_preview(self.selected);
+                }
+                cx.notify();
+            }
             PluginEvent::ClearClipboard => {
                 self.plugins
                     .clear_clipboard_history(cx.read_from_clipboard());

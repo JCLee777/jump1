@@ -24,7 +24,8 @@ pub struct CompareEditorProps<'a> {
     pub left_label: &'static str,
     pub right_label: &'static str,
     pub compare_mode: bool,
-    pub has_differences: bool,
+    pub diff_count: usize,
+    pub active_diff: Option<usize>,
     pub prev_diff_id: &'static str,
     pub next_diff_id: &'static str,
     pub status_message: String,
@@ -54,21 +55,38 @@ pub fn render_compare_editor(
         .children(primary_actions);
 
     if props.compare_mode {
+        let has_differences = props.diff_count > 0;
+        let diff_counter = if has_differences {
+            let current = props.active_diff.map(|index| index + 1).unwrap_or(0);
+            format!("{current} / {}", props.diff_count)
+        } else {
+            "0 / 0".to_owned()
+        };
         header = header
             .child(toolbar_separator(theme))
             .child(icon_button(
                 props.prev_diff_id,
                 Glyph::ArrowUp,
+                None,
                 ButtonVariant::Ghost,
-                !props.has_differences,
+                !has_differences,
                 theme,
                 on_prev_diff,
             ))
+            .child(
+                div()
+                    .px(px(4.))
+                    .font_family(typography.mono.clone())
+                    .text_size(px(11.))
+                    .text_color(colors.muted_foreground)
+                    .child(diff_counter),
+            )
             .child(icon_button(
                 props.next_diff_id,
                 Glyph::ArrowDown,
+                None,
                 ButtonVariant::Ghost,
-                !props.has_differences,
+                !has_differences,
                 theme,
                 on_next_diff,
             ));

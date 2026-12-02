@@ -925,14 +925,14 @@ fn panel_dimensions_row(
                         .w(px(144.))
                         .prefix(width_label)
                         .suffix("px")
-                        .bg(theme.materials.surface),
+                        .bg(theme.materials.input_bg),
                 )
                 .child(
                     NumberInput::new(height_input)
                         .w(px(144.))
                         .prefix(height_label)
                         .suffix("px")
-                        .bg(theme.materials.surface),
+                        .bg(theme.materials.input_bg),
                 ),
         )
 }
@@ -1167,19 +1167,27 @@ fn shortcut_bindings_panel(
                             .child(i18n.text(Message::ShortcutBindingsEmpty)),
                     )
                 })
-                .children(bindings.into_iter().map(|binding| {
-                    let conflicted = shortcut_conflicts.contains(&binding.id);
-                    shortcut_binding_row(
-                        input,
-                        binding,
-                        recording_shortcut,
-                        editing_query,
-                        conflicted,
-                        i18n,
-                        theme,
-                        on_shortcut,
-                    )
-                })),
+                .children({
+                    let total = bindings.len();
+                    bindings
+                        .into_iter()
+                        .enumerate()
+                        .map(move |(index, binding)| {
+                            let conflicted = shortcut_conflicts.contains(&binding.id);
+                            let is_last = index + 1 == total;
+                            shortcut_binding_row(
+                                input,
+                                binding,
+                                recording_shortcut,
+                                editing_query,
+                                conflicted,
+                                is_last,
+                                i18n,
+                                theme,
+                                on_shortcut,
+                            )
+                        })
+                }),
         )
         .child(div().flex().child(button(
             "shortcut-binding-add",
@@ -1199,6 +1207,7 @@ fn shortcut_binding_row(
     recording_shortcut: Option<u64>,
     editing_query: Option<u64>,
     conflicted: bool,
+    is_last: bool,
     i18n: &I18n,
     theme: &AppTheme,
     on_shortcut: &ShortcutHandler,
@@ -1233,8 +1242,9 @@ fn shortcut_binding_row(
         .flex()
         .items_center()
         .gap(spacing.sm)
-        .border_b_1()
-        .border_color(theme.materials.divider)
+        .when(!is_last, |this| {
+            this.border_b_1().border_color(theme.materials.divider)
+        })
         .child(
             input_frame(recording || conflicted, theme)
                 .id(format!("shortcut-record-{id}"))

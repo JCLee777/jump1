@@ -111,10 +111,34 @@ pub fn button(
         .child(label.into())
 }
 
-/// Square icon-only macOS toolbar button.
+struct UiTooltip {
+    label: SharedString,
+}
+
+impl Render for UiTooltip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = AppTheme::resolve(cx);
+        div()
+            .px(px(8.))
+            .py(px(4.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.materials.border_subtle)
+            .bg(theme.materials.elevated)
+            .shadow_md()
+            .font_family(theme.semantic.typography.sans.clone())
+            .text_size(px(11.))
+            .line_height(theme.semantic.typography.xs.line_height)
+            .text_color(theme.semantic.colors.foreground)
+            .child(self.label.clone())
+    }
+}
+
+/// Square icon-only macOS toolbar button with optional hover tooltip.
 pub fn icon_button(
     id: impl Into<ElementId>,
     icon: Glyph,
+    tooltip: Option<&'static str>,
     variant: ButtonVariant,
     disabled: bool,
     theme: &AppTheme,
@@ -169,6 +193,14 @@ pub fn icon_button(
             this.cursor_pointer()
                 .hover(move |this| this.bg(hover_bg))
                 .on_click(move |_, window, cx| on_click(window, cx))
+        })
+        .when_some(tooltip, |this, label| {
+            this.tooltip(move |_, cx| {
+                cx.new(|_| UiTooltip {
+                    label: label.into(),
+                })
+                .into()
+            })
         })
         .child(glyph(icon, theme.metrics.icon_sm, icon_color))
 }

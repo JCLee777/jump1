@@ -48,7 +48,7 @@ pub fn input_frame(focused: bool, theme: &AppTheme) -> Div {
         } else {
             theme.materials.border_subtle
         })
-        .bg(theme.materials.surface)
+        .bg(theme.materials.input_bg)
 }
 
 /// Centered macOS sheet-style modal dialog.

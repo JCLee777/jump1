@@ -85,6 +85,7 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, theme: &AppTheme) -> S
         .id(id.into())
         .w_full()
         .h(theme.metrics.result_row_height)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(spacing.sm)

@@ -223,6 +223,7 @@ fn recent_section(
     let spacing = theme.semantic.spacing;
     div()
         .w_full()
+        .flex_shrink_0()
         .flex()
         .flex_col()
         .gap(spacing.xs)

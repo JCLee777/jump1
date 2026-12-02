@@ -382,6 +382,9 @@ impl YamlPage {
 
     fn parsed_value(&mut self, cx: &mut Context<Self>) -> Option<Value> {
         let text = self.editor.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            return None;
+        }
         match serde_yaml_ng::from_str(&text) {
             Ok(value) => Some(value),
             Err(error) => {
@@ -435,7 +438,6 @@ impl Render for YamlPage {
         let i18n = I18n::new(self.locale);
         let page = cx.entity();
         let on_back = self.on_event.clone();
-        let has_differences = !self.differences.is_empty();
 
         let p_format = page.clone();
         let p_sort = page.clone();
@@ -491,6 +493,7 @@ impl Render for YamlPage {
             icon_button(
                 "yaml-import",
                 Glyph::Clipboard,
+                Some(i18n.text(Message::YamlImportClipboard)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -500,6 +503,7 @@ impl Render for YamlPage {
             icon_button(
                 "yaml-copy",
                 Glyph::Copy,
+                Some(i18n.text(Message::YamlCopy)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -509,6 +513,7 @@ impl Render for YamlPage {
             icon_button(
                 "yaml-clear",
                 Glyph::Trash,
+                Some(i18n.text(Message::YamlClear)),
                 ButtonVariant::DangerGhost,
                 false,
                 &theme,
@@ -530,7 +535,8 @@ impl Render for YamlPage {
                 left_label: i18n.text(Message::CompareLeft),
                 right_label: i18n.text(Message::CompareRight),
                 compare_mode: self.compare_mode,
-                has_differences,
+                diff_count: self.differences.len(),
+                active_diff: self.active_difference,
                 prev_diff_id: "yaml-diff-previous",
                 next_diff_id: "yaml-diff-next",
                 status_message: self

@@ -464,6 +464,7 @@ pub type ActivateHandler = Rc<dyn for<'a, 'b> Fn(usize, &'a mut Window, &'b mut 
 pub type SortHandler = Rc<dyn for<'a, 'b> Fn(ClipboardSortMode, &'a mut Window, &'b mut App)>;
 pub type FilterHandler = Rc<dyn for<'a, 'b> Fn(ClipboardFilterMode, &'a mut Window, &'b mut App)>;
 pub type FavoriteHandler = Rc<dyn for<'a, 'b> Fn(usize, &'a mut Window, &'b mut App)>;
+pub type PreviewToggleHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type ClearHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type OpenUrlHandler = Rc<dyn for<'a, 'b> Fn(String, &'a mut Window, &'b mut App)>;
 
@@ -494,6 +495,7 @@ pub fn render(
     on_sort: SortHandler,
     on_filter: FilterHandler,
     on_toggle_favorite: FavoriteHandler,
+    on_toggle_preview: PreviewToggleHandler,
     on_clear: ClearHandler,
     on_open_url: OpenUrlHandler,
 ) -> AnyElement {
@@ -636,8 +638,22 @@ pub fn render(
             move |window, cx| on_sort(next_sort, window, cx),
         ))
         .child(icon_button(
+            "clipboard-preview-toggle",
+            Glyph::Compare,
+            Some(i18n.text(Message::MarkdownPreview)),
+            if preview_is_open {
+                ButtonVariant::Active
+            } else {
+                ButtonVariant::Ghost
+            },
+            visible_entries == 0,
+            theme,
+            move |window, cx| on_toggle_preview(window, cx),
+        ))
+        .child(icon_button(
             "clipboard-clear",
             Glyph::Trash,
+            Some(i18n.text(Message::ClipboardClear)),
             ButtonVariant::DangerGhost,
             false,
             theme,
@@ -731,6 +747,7 @@ fn preview_panel(
                     this.child(icon_button(
                         "clipboard-open-url",
                         Glyph::Web,
+                        None,
                         ButtonVariant::Ghost,
                         false,
                         theme,

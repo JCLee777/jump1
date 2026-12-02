@@ -404,6 +404,9 @@ impl JsonPage {
 
     fn parsed_value(&mut self, cx: &mut Context<Self>) -> Option<Value> {
         let text = self.editor.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            return None;
+        }
         match serde_json::from_str(&text) {
             Ok(value) => Some(value),
             Err(error) => {
@@ -453,7 +456,6 @@ impl Render for JsonPage {
         let i18n = I18n::new(self.locale);
         let page = cx.entity();
         let on_back = self.on_event.clone();
-        let has_differences = !self.differences.is_empty();
 
         let p_format = page.clone();
         let p_minify = page.clone();
@@ -520,6 +522,7 @@ impl Render for JsonPage {
             icon_button(
                 "json-import",
                 Glyph::Clipboard,
+                Some(i18n.text(Message::JsonImportClipboard)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -529,6 +532,7 @@ impl Render for JsonPage {
             icon_button(
                 "json-copy",
                 Glyph::Copy,
+                Some(i18n.text(Message::JsonCopy)),
                 ButtonVariant::Ghost,
                 false,
                 &theme,
@@ -538,6 +542,7 @@ impl Render for JsonPage {
             icon_button(
                 "json-clear",
                 Glyph::Trash,
+                Some(i18n.text(Message::JsonClear)),
                 ButtonVariant::DangerGhost,
                 false,
                 &theme,
@@ -559,7 +564,8 @@ impl Render for JsonPage {
                 left_label: i18n.text(Message::CompareLeft),
                 right_label: i18n.text(Message::CompareRight),
                 compare_mode: self.compare_mode,
-                has_differences,
+                diff_count: self.differences.len(),
+                active_diff: self.active_difference,
                 prev_diff_id: "json-diff-previous",
                 next_diff_id: "json-diff-next",
                 status_message: self
