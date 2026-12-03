@@ -661,6 +661,7 @@ fn plugin_presentation(plugin: PluginId, i18n: &I18n) -> (&'static str, &'static
             Message::TranslateSettingsDescription,
             Glyph::Translate,
         ),
+        PluginId::Codec => (Message::CodecName, Message::CodecDescription, Glyph::Codec),
         _ => (
             Message::SettingsPlugins,
             Message::SettingsPluginsDescription,

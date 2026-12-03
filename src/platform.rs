@@ -175,6 +175,7 @@ pub fn discover_apps() -> Vec<ApplicationEntry> {
         let mut roots = vec![
             PathBuf::from("/Applications"),
             PathBuf::from("/System/Applications"),
+            PathBuf::from("/System/Library/CoreServices/Applications"),
         ];
         if let Some(home) = home_dir() {
             roots.push(home.join("Applications"));
@@ -182,6 +183,10 @@ pub fn discover_apps() -> Vec<ApplicationEntry> {
         for root in roots {
             scan_macos_apps(&root, 2, &mut apps);
         }
+        push_macos_app_bundle(
+            PathBuf::from("/System/Library/CoreServices/Finder.app"),
+            &mut apps,
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -754,6 +759,49 @@ pub fn open_path(path: &Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut command = Command::new("open");
+        if !path.is_dir() {
+            command.arg("-R");
+        }
+        return command
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut command = Command::new("explorer.exe");
+        if path.is_dir() {
+            command.arg(path);
+        } else {
+            command.arg(format!("/select,{}", path.display()));
+        }
+        return command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let target = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        return Command::new("xdg-open")
+            .arg(target)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
@@ -1951,6 +1999,15 @@ fn windows_trigger_shortcut(key: u8) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
+fn push_macos_app_bundle(path: PathBuf, apps: &mut Vec<ApplicationEntry>) {
+    if path.exists() && path.extension().is_some_and(|extension| extension == "app") {
+        let (name, aliases) = macos_app_names(&path);
+        let icon_path = macos_app_icon(&path);
+        apps.push(application_entry(name, aliases, path, icon_path));
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn scan_macos_apps(root: &Path, depth: usize, apps: &mut Vec<ApplicationEntry>) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
@@ -1958,9 +2015,7 @@ fn scan_macos_apps(root: &Path, depth: usize, apps: &mut Vec<ApplicationEntry>) 
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|extension| extension == "app") {
-            let (name, aliases) = macos_app_names(&path);
-            let icon_path = macos_app_icon(&path);
-            apps.push(application_entry(name, aliases, path, icon_path));
+            push_macos_app_bundle(path, apps);
         } else if depth > 0 && path.is_dir() {
             scan_macos_apps(&path, depth - 1, apps);
         }

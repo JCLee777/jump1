@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod clipboard;
+pub mod codec;
 pub mod compare;
 pub mod host_view;
 pub mod json;
@@ -26,6 +27,7 @@ use gpui_kit::{App, AppContext as _, ClipboardItem, Entity, FocusHandle, Window}
 use self::{
     api::{Plugin, PluginKind, PluginLifecycle, PluginManifest},
     clipboard::{ClipboardPlugin, ClipboardPreviewImageSource},
+    codec::CodecPlugin,
     json::JsonPlugin,
     launcher::LauncherPlugin,
     markdown::MarkdownPlugin,
@@ -46,6 +48,7 @@ pub enum PluginId {
     Yaml,
     Markdown,
     Translate,
+    Codec,
     Settings,
     System,
     Shortcuts,
@@ -60,6 +63,7 @@ impl PluginId {
             Self::Yaml => "yaml",
             Self::Markdown => "markdown",
             Self::Translate => "translate",
+            Self::Codec => "codec",
             Self::Settings => "settings",
             Self::System => "system",
             Self::Shortcuts => "shortcuts",
@@ -180,6 +184,7 @@ pub struct PluginManager {
     yaml: YamlPlugin,
     markdown: MarkdownPlugin,
     translate: TranslatePlugin,
+    codec: CodecPlugin,
     settings: SettingsPlugin,
     system: SystemPlugin,
     shortcuts: ShortcutPlugin,
@@ -227,6 +232,7 @@ impl PluginManager {
             window,
             cx,
         );
+        let codec = CodecPlugin::new(preferences.locale, on_event.clone(), window, cx);
         let markdown = MarkdownPlugin::load(
             PluginStorage::for_plugin(PluginId::Markdown),
             preferences.locale,
@@ -251,6 +257,7 @@ impl PluginManager {
         registry.register(yaml.manifest());
         registry.register(markdown.manifest());
         registry.register(translate.manifest());
+        registry.register(codec.manifest());
         registry.register(settings.manifest());
         registry.register(system.manifest());
         registry.register(shortcuts.manifest());
@@ -264,6 +271,7 @@ impl PluginManager {
             yaml,
             markdown,
             translate,
+            codec,
             settings,
             system,
             shortcuts,
@@ -288,6 +296,7 @@ impl PluginManager {
             PluginId::Yaml => i18n.text(crate::i18n::Message::YamlName),
             PluginId::Markdown => i18n.text(crate::i18n::Message::MarkdownName),
             PluginId::Translate => i18n.text(crate::i18n::Message::TranslateName),
+            PluginId::Codec => i18n.text(crate::i18n::Message::CodecName),
             PluginId::Settings | PluginId::System | PluginId::Shortcuts => {
                 i18n.text(crate::i18n::Message::SettingsName)
             }
@@ -342,6 +351,10 @@ impl PluginManager {
         &self.translate
     }
 
+    pub fn codec(&self) -> &CodecPlugin {
+        &self.codec
+    }
+
     pub fn system(&self) -> &SystemPlugin {
         &self.system
     }
@@ -374,6 +387,7 @@ impl PluginManager {
             PluginId::Yaml => {}
             PluginId::Markdown => {}
             PluginId::Translate => {}
+            PluginId::Codec => {}
             PluginId::Settings => {}
             PluginId::System => {}
             PluginId::Shortcuts => {}
@@ -393,6 +407,7 @@ impl PluginManager {
             PluginId::Yaml => 0,
             PluginId::Markdown => 0,
             PluginId::Translate => 0,
+            PluginId::Codec => 0,
             PluginId::Settings => 0,
             PluginId::System => 0,
             PluginId::Shortcuts => 0,
@@ -477,6 +492,18 @@ impl PluginManager {
                 action: CommandAction::OpenPlugin(PluginId::Translate),
             });
         }
+        if self.registry.contains(PluginId::Codec)
+            && (keep_plugin_searchable || self.launcher.is_plugin_entry_visible(PluginId::Codec))
+            && CodecPlugin::matches_launcher_query(self.launcher.query())
+        {
+            plugin_results.push(SearchResult {
+                title: ResultTitle::CodecPlugin,
+                detail: ResultDetail::CodecPlugin,
+                kind: ResultKind::Plugin,
+                icon_path: None,
+                action: CommandAction::OpenPlugin(PluginId::Codec),
+            });
+        }
         let insertion = results
             .iter()
             .position(|result| result.kind == ResultKind::Web)
@@ -503,6 +530,7 @@ impl PluginManager {
             PluginId::Yaml => PluginCommand::None,
             PluginId::Markdown => PluginCommand::None,
             PluginId::Translate => PluginCommand::None,
+            PluginId::Codec => PluginCommand::None,
             PluginId::Settings => PluginCommand::None,
             PluginId::System => PluginCommand::None,
             PluginId::Shortcuts => PluginCommand::None,
@@ -545,6 +573,7 @@ impl PluginManager {
             PluginId::Yaml,
             PluginId::Markdown,
             PluginId::Translate,
+            PluginId::Codec,
             PluginId::Settings,
             PluginId::System,
             PluginId::Shortcuts,
@@ -556,6 +585,7 @@ impl PluginManager {
                 PluginId::Yaml => self.yaml.on_load(),
                 PluginId::Markdown => self.markdown.on_load(),
                 PluginId::Translate => self.translate.on_load(),
+                PluginId::Codec => self.codec.on_load(),
                 PluginId::Settings => self.settings.on_load(),
                 PluginId::System => self.system.on_load(),
                 PluginId::Shortcuts => self.shortcuts.on_load(),
@@ -578,6 +608,7 @@ impl PluginManager {
             PluginId::Yaml => self.yaml.on_activate(),
             PluginId::Markdown => self.markdown.on_activate(),
             PluginId::Translate => self.translate.on_activate(),
+            PluginId::Codec => self.codec.on_activate(),
             PluginId::Settings => self.settings.on_activate(),
             PluginId::System => self.system.on_activate(),
             PluginId::Shortcuts => self.shortcuts.on_activate(),
@@ -595,6 +626,7 @@ impl PluginManager {
             PluginId::Yaml => self.yaml.on_suspend(),
             PluginId::Markdown => self.markdown.on_suspend(),
             PluginId::Translate => self.translate.on_suspend(),
+            PluginId::Codec => self.codec.on_suspend(),
             PluginId::Settings => self.settings.on_suspend(),
             PluginId::System => self.system.on_suspend(),
             PluginId::Shortcuts => self.shortcuts.on_suspend(),
@@ -685,6 +717,7 @@ impl PluginManager {
                     self.json.set_locale(*locale, cx);
                     self.yaml.set_locale(*locale, cx);
                     self.markdown.set_locale(*locale, cx);
+                    self.codec.set_locale(*locale, window, cx);
                     self.web_search_settings
                         .update(cx, |panel, cx| panel.set_locale(*locale, window, cx));
                     vec![HostEffect::ApplyLocale(*locale)]
@@ -741,6 +774,7 @@ impl PluginManager {
             PluginId::Yaml => Some(self.yaml.focus_handle(cx)),
             PluginId::Markdown => Some(self.markdown.focus_handle(cx)),
             PluginId::Translate => Some(self.translate.focus_handle(cx)),
+            PluginId::Codec => Some(self.codec.focus_handle(cx)),
             _ => None,
         }
     }
@@ -760,6 +794,8 @@ impl PluginManager {
             self.markdown.import_text(text, window, cx);
         } else if plugin == PluginId::Translate {
             self.translate.import_text(text, window, cx);
+        } else if plugin == PluginId::Codec {
+            self.codec.set_source_text(text, window, cx);
         }
     }
 
@@ -782,6 +818,10 @@ impl PluginManager {
             if let Some(text) = clipboard_text.filter(|text| !text.trim().is_empty()) {
                 self.translate.import_text(text, window, cx);
             }
+        } else if plugin == PluginId::Codec {
+            if let Some(text) = clipboard_text.filter(|text| !text.trim().is_empty()) {
+                self.codec.set_source_text(text, window, cx);
+            }
         }
     }
 }
@@ -795,6 +835,7 @@ impl Drop for PluginManager {
             PluginId::Yaml,
             PluginId::Markdown,
             PluginId::Translate,
+            PluginId::Codec,
             PluginId::Settings,
             PluginId::System,
             PluginId::Shortcuts,
@@ -806,6 +847,7 @@ impl Drop for PluginManager {
                 PluginId::Yaml => self.yaml.on_shutdown(),
                 PluginId::Markdown => self.markdown.on_shutdown(),
                 PluginId::Translate => self.translate.on_shutdown(),
+                PluginId::Codec => self.codec.on_shutdown(),
                 PluginId::Settings => self.settings.on_shutdown(),
                 PluginId::System => self.system.on_shutdown(),
                 PluginId::Shortcuts => self.shortcuts.on_shutdown(),

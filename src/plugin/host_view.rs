@@ -60,6 +60,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let preview_handler = ctx.on_event.clone();
             let clear_handler = ctx.on_event.clone();
             let url_handler = ctx.on_event.clone();
+            let reveal_path_handler = ctx.on_event.clone();
             let open_plugin_handler = ctx.on_event.clone();
             let on_back: clipboard_view::BackHandler = Rc::new(move |window, cx| {
                 back_handler(PluginEvent::Back, window, cx);
@@ -87,6 +88,14 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let on_open_url: clipboard_view::OpenUrlHandler = Rc::new(move |url, window, cx| {
                 url_handler(PluginEvent::Action(CommandAction::Url(url)), window, cx);
             });
+            let on_reveal_path: clipboard_view::RevealPathHandler =
+                Rc::new(move |path, window, cx| {
+                    reveal_path_handler(
+                        PluginEvent::Action(CommandAction::RevealPath(path)),
+                        window,
+                        cx,
+                    );
+                });
             let on_open_in_plugin: clipboard_view::OpenInPluginHandler =
                 Rc::new(move |plugin, text, window, cx| {
                     open_plugin_handler(PluginEvent::OpenInPlugin { plugin, text }, window, cx);
@@ -114,6 +123,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_toggle_preview,
                 on_clear,
                 on_open_url,
+                on_reveal_path,
                 on_open_in_plugin,
             )
         }
@@ -121,6 +131,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
         PluginId::Yaml => ctx.plugins.yaml().page().clone().into_any_element(),
         PluginId::Markdown => ctx.plugins.markdown().page().clone().into_any_element(),
         PluginId::Translate => ctx.plugins.translate().page().clone().into_any_element(),
+        PluginId::Codec => ctx.plugins.codec().page().clone().into_any_element(),
         PluginId::Settings => {
             let back_handler = ctx.on_event.clone();
             let change_handler = ctx.on_event;

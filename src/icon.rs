@@ -16,6 +16,7 @@ pub enum Glyph {
     Appearance,
     Audio,
     Clipboard,
+    Codec,
     Compare,
     Copy,
     Format,
@@ -46,6 +47,7 @@ impl Glyph {
             Self::Appearance => include_bytes!("../assets/icons/appearance.svg"),
             Self::Audio => include_bytes!("../assets/icons/audio.svg"),
             Self::Clipboard => include_bytes!("../assets/icons/clipboard.svg"),
+            Self::Codec => include_bytes!("../assets/icons/codec.svg"),
             Self::Compare => include_bytes!("../assets/icons/compare.svg"),
             Self::Copy => include_bytes!("../assets/icons/copy.svg"),
             Self::Format => include_bytes!("../assets/icons/format.svg"),
@@ -73,6 +75,7 @@ impl Glyph {
             Self::Folder => 0x007aff,      // Finder Blue
             Self::Web => 0x32ade6,         // Safari Sky Blue
             Self::Clipboard => 0xff9500,   // System Orange
+            Self::Codec => 0x5856d6,       // System Indigo
             Self::Json => 0x34c759,        // System Green
             Self::Yaml => 0x30b0c7,        // System Teal
             Self::Markdown => 0xaf52de,    // System Purple

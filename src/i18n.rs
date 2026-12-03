@@ -265,6 +265,32 @@ impl I18n {
                 "请填写无空格前缀、名称和以 http:// 或 https:// 开头的网址"
             }
             (Locale::ZhCn, Message::WebSearchDuplicatePrefix) => "该前缀已存在",
+            (Locale::ZhCn, Message::CodecName) => "编解码与哈希",
+            (Locale::ZhCn, Message::CodecDescription) => {
+                "Base64、URL 编解码、JWT 解析与 MD5 / SHA-256 哈希"
+            }
+            (Locale::ZhCn, Message::CodecInputLabel) => "输入",
+            (Locale::ZhCn, Message::CodecOutputLabel) => "结果",
+            (Locale::ZhCn, Message::CodecInputPlaceholder) => {
+                "输入文本、Base64、URL 或 JWT（支持 Bearer 前缀）…"
+            }
+            (Locale::ZhCn, Message::CodecOutputEmpty) => "实时解析结果会显示在这里",
+            (Locale::ZhCn, Message::CodecEncode) => "编码",
+            (Locale::ZhCn, Message::CodecDecode) => "解码",
+            (Locale::ZhCn, Message::CodecSwap) => "互换",
+            (Locale::ZhCn, Message::CodecClear) => "清空",
+            (Locale::ZhCn, Message::CodecCopy) => "复制",
+            (Locale::ZhCn, Message::CodecCopied) => "已复制到剪切板",
+            (Locale::ZhCn, Message::CodecInvalidBase64) => "不是有效的 Base64 字符串",
+            (Locale::ZhCn, Message::CodecInvalidUtf8) => "解码后的字节不是有效的 UTF-8 文本",
+            (Locale::ZhCn, Message::CodecInvalidUrl) => "不是有效的 URL 编码字符串",
+            (Locale::ZhCn, Message::CodecInvalidJwt) => "不是有效的 JWT（需要三段式 JSON Token）",
+            (Locale::ZhCn, Message::CodecJwtHeader) => "Header",
+            (Locale::ZhCn, Message::CodecJwtPayload) => "Payload",
+            (Locale::ZhCn, Message::CodecJwtSignature) => "Signature",
+            (Locale::ZhCn, Message::CodecJwtValid) => "未过期",
+            (Locale::ZhCn, Message::CodecJwtExpired) => "已过期",
+            (Locale::ZhCn, Message::RevealInFinder) => "在 Finder 中显示",
             (Locale::EnUs, Message::SearchPlaceholder) => {
                 "Search apps by name or pinyin, enter a path, or search the web…"
             }
@@ -497,6 +523,34 @@ impl I18n {
                 "Enter a prefix without spaces, a name, and an http(s):// URL"
             }
             (Locale::EnUs, Message::WebSearchDuplicatePrefix) => "That prefix already exists",
+            (Locale::EnUs, Message::CodecName) => "Codec & Hash",
+            (Locale::EnUs, Message::CodecDescription) => {
+                "Base64, URL encode/decode, JWT inspector, and MD5 / SHA-256"
+            }
+            (Locale::EnUs, Message::CodecInputLabel) => "Input",
+            (Locale::EnUs, Message::CodecOutputLabel) => "Result",
+            (Locale::EnUs, Message::CodecInputPlaceholder) => {
+                "Enter text, Base64, URL, or a JWT (Bearer prefix supported)…"
+            }
+            (Locale::EnUs, Message::CodecOutputEmpty) => "Live output appears here",
+            (Locale::EnUs, Message::CodecEncode) => "Encode",
+            (Locale::EnUs, Message::CodecDecode) => "Decode",
+            (Locale::EnUs, Message::CodecSwap) => "Swap",
+            (Locale::EnUs, Message::CodecClear) => "Clear",
+            (Locale::EnUs, Message::CodecCopy) => "Copy",
+            (Locale::EnUs, Message::CodecCopied) => "Copied to clipboard",
+            (Locale::EnUs, Message::CodecInvalidBase64) => "Not a valid Base64 string",
+            (Locale::EnUs, Message::CodecInvalidUtf8) => "Decoded bytes are not valid UTF-8 text",
+            (Locale::EnUs, Message::CodecInvalidUrl) => "Not a valid URL-encoded string",
+            (Locale::EnUs, Message::CodecInvalidJwt) => {
+                "Not a valid JWT (expected 3-part JSON token)"
+            }
+            (Locale::EnUs, Message::CodecJwtHeader) => "Header",
+            (Locale::EnUs, Message::CodecJwtPayload) => "Payload",
+            (Locale::EnUs, Message::CodecJwtSignature) => "Signature",
+            (Locale::EnUs, Message::CodecJwtValid) => "Valid",
+            (Locale::EnUs, Message::CodecJwtExpired) => "Expired",
+            (Locale::EnUs, Message::RevealInFinder) => "Reveal in Finder",
         }
     }
 
@@ -549,11 +603,15 @@ impl I18n {
             (Locale::ZhCn, ResultTitle::YamlPlugin) => "YAML 编辑器".into(),
             (Locale::ZhCn, ResultTitle::MarkdownPlugin) => "Markdown 编辑器".into(),
             (Locale::ZhCn, ResultTitle::TranslatePlugin) => "翻译".into(),
+            (Locale::ZhCn, ResultTitle::CodecPlugin) => "编解码与哈希".into(),
             (Locale::ZhCn, ResultTitle::SettingsPlugin) => "设置".into(),
             (Locale::ZhCn, ResultTitle::OpenHome) => "个人".into(),
             (Locale::ZhCn, ResultTitle::OpenDownloads) => "下载".into(),
             (Locale::ZhCn, ResultTitle::OpenDocuments) => "文稿".into(),
             (Locale::ZhCn, ResultTitle::OpenPath(name)) => format!("打开 {name}"),
+            (Locale::ZhCn, ResultTitle::RevealPath(name)) => {
+                format!("在 Finder 中打开 {name}")
+            }
             (Locale::ZhCn, ResultTitle::OpenUrl) => "打开网址".into(),
             (Locale::ZhCn, ResultTitle::SearchWeb(query)) => {
                 format!("在浏览器搜索「{query}」")
@@ -567,10 +625,14 @@ impl I18n {
             (Locale::EnUs, ResultTitle::YamlPlugin) => "YAML Editor".into(),
             (Locale::EnUs, ResultTitle::MarkdownPlugin) => "Markdown Editor".into(),
             (Locale::EnUs, ResultTitle::TranslatePlugin) => "Translate".into(),
+            (Locale::EnUs, ResultTitle::CodecPlugin) => "Codec & Hash".into(),
             (Locale::EnUs, ResultTitle::SettingsPlugin) => "Settings".into(),
             (Locale::EnUs, ResultTitle::OpenDownloads) => "Downloads".into(),
             (Locale::EnUs, ResultTitle::OpenDocuments) => "Documents".into(),
             (Locale::EnUs, ResultTitle::OpenPath(name)) => format!("Open {name}"),
+            (Locale::EnUs, ResultTitle::RevealPath(name)) => {
+                format!("Reveal {name} in Finder")
+            }
             (Locale::EnUs, ResultTitle::OpenUrl) => "Open URL".into(),
             (Locale::EnUs, ResultTitle::SearchWeb(query)) => {
                 format!("Search the web for “{query}”")
@@ -589,6 +651,7 @@ impl I18n {
             ResultDetail::YamlPlugin => self.text(Message::YamlDescription).into(),
             ResultDetail::MarkdownPlugin => self.text(Message::MarkdownDescription).into(),
             ResultDetail::TranslatePlugin => self.text(Message::TranslateDescription).into(),
+            ResultDetail::CodecPlugin => self.text(Message::CodecDescription).into(),
             ResultDetail::SettingsPlugin => self.text(Message::SettingsDescription).into(),
         }
     }
@@ -862,6 +925,28 @@ pub enum Message {
     WebSearchAdd,
     WebSearchInvalidInput,
     WebSearchDuplicatePrefix,
+    CodecName,
+    CodecDescription,
+    CodecInputLabel,
+    CodecOutputLabel,
+    CodecInputPlaceholder,
+    CodecOutputEmpty,
+    CodecEncode,
+    CodecDecode,
+    CodecSwap,
+    CodecClear,
+    CodecCopy,
+    CodecCopied,
+    CodecInvalidBase64,
+    CodecInvalidUtf8,
+    CodecInvalidUrl,
+    CodecInvalidJwt,
+    CodecJwtHeader,
+    CodecJwtPayload,
+    CodecJwtSignature,
+    CodecJwtValid,
+    CodecJwtExpired,
+    RevealInFinder,
 }
 
 fn format_bytes(bytes: usize) -> String {

@@ -6,7 +6,7 @@ pub mod view;
 pub mod web_search;
 
 pub use crate::plugin::protocol::{ApplicationEntry, CommandAction, ResultKind, SearchResult};
-pub use search::search;
+pub use search::{resolve_local_path, search};
 
 use crate::plugin::api::{Plugin, PluginKind, PluginManifest, PluginPermission};
 
@@ -22,19 +22,21 @@ enum LauncherVisibilityItem {
     Yaml,
     Markdown,
     Translate,
+    Codec,
     HomeFolder,
     DownloadsFolder,
     DocumentsFolder,
 }
 
 impl LauncherVisibilityItem {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Clipboard,
         Self::Settings,
         Self::Json,
         Self::Yaml,
         Self::Markdown,
         Self::Translate,
+        Self::Codec,
         Self::HomeFolder,
         Self::DownloadsFolder,
         Self::DocumentsFolder,
@@ -48,6 +50,7 @@ impl LauncherVisibilityItem {
             Self::Yaml => "plugin_yaml",
             Self::Markdown => "plugin_markdown",
             Self::Translate => "plugin_translate",
+            Self::Codec => "plugin_codec",
             Self::HomeFolder => "quick_action_home",
             Self::DownloadsFolder => "quick_action_downloads",
             Self::DocumentsFolder => "quick_action_documents",
@@ -66,6 +69,7 @@ impl LauncherVisibilityItem {
             crate::plugin::PluginId::Yaml => Some(Self::Yaml),
             crate::plugin::PluginId::Markdown => Some(Self::Markdown),
             crate::plugin::PluginId::Translate => Some(Self::Translate),
+            crate::plugin::PluginId::Codec => Some(Self::Codec),
             _ => None,
         }
     }
@@ -89,6 +93,7 @@ impl LauncherVisibilityItem {
             ResultTitle::YamlPlugin => Some(Self::Yaml),
             ResultTitle::MarkdownPlugin => Some(Self::Markdown),
             ResultTitle::TranslatePlugin => Some(Self::Translate),
+            ResultTitle::CodecPlugin => Some(Self::Codec),
             _ => Self::for_result(title),
         }
     }
@@ -101,9 +106,10 @@ impl LauncherVisibilityItem {
             Self::Yaml => 3,
             Self::Markdown => 4,
             Self::Translate => 5,
-            Self::HomeFolder => 6,
-            Self::DownloadsFolder => 7,
-            Self::DocumentsFolder => 8,
+            Self::Codec => 6,
+            Self::HomeFolder => 7,
+            Self::DownloadsFolder => 8,
+            Self::DocumentsFolder => 9,
         }
     }
 
@@ -117,6 +123,7 @@ impl LauncherVisibilityItem {
             Self::Yaml => i18n.text(Message::YamlName).into(),
             Self::Markdown => i18n.text(Message::MarkdownName).into(),
             Self::Translate => i18n.text(Message::TranslateName).into(),
+            Self::Codec => i18n.text(Message::CodecName).into(),
             Self::HomeFolder => i18n.result_title(&ResultTitle::OpenHome),
             Self::DownloadsFolder => i18n.result_title(&ResultTitle::OpenDownloads),
             Self::DocumentsFolder => i18n.result_title(&ResultTitle::OpenDocuments),
@@ -132,6 +139,7 @@ impl LauncherVisibilityItem {
                 | Self::Yaml
                 | Self::Markdown
                 | Self::Translate
+                | Self::Codec
         )
     }
 }

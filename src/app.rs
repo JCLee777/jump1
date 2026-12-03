@@ -965,6 +965,7 @@ impl Jump1Shell {
         let result = match &action {
             CommandAction::Application(app) => platform::launch_app(app),
             CommandAction::Path(path) => platform::open_path(path),
+            CommandAction::RevealPath(path) => platform::reveal_in_file_manager(path),
             CommandAction::Url(url) => platform::open_url(url),
             CommandAction::OpenPlugin(_) | CommandAction::CopyText(_) => unreachable!(),
         };
@@ -973,7 +974,8 @@ impl Jump1Shell {
             match &action {
                 CommandAction::Application(app) => self.plugins.record_application_usage(app),
                 CommandAction::Path(_) => self.plugins.record_launcher_entry_usage(&action),
-                CommandAction::OpenPlugin(_)
+                CommandAction::RevealPath(_)
+                | CommandAction::OpenPlugin(_)
                 | CommandAction::Url(_)
                 | CommandAction::CopyText(_) => {}
             }

@@ -467,6 +467,8 @@ pub type FavoriteHandler = Rc<dyn for<'a, 'b> Fn(usize, &'a mut Window, &'b mut 
 pub type PreviewToggleHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type ClearHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type OpenUrlHandler = Rc<dyn for<'a, 'b> Fn(String, &'a mut Window, &'b mut App)>;
+pub type RevealPathHandler =
+    Rc<dyn for<'a, 'b> Fn(std::path::PathBuf, &'a mut Window, &'b mut App)>;
 pub type OpenInPluginHandler =
     Rc<dyn for<'a, 'b> Fn(crate::plugin::PluginId, String, &'a mut Window, &'b mut App)>;
 
@@ -500,6 +502,7 @@ pub fn render(
     on_toggle_preview: PreviewToggleHandler,
     on_clear: ClearHandler,
     on_open_url: OpenUrlHandler,
+    on_reveal_path: RevealPathHandler,
     on_open_in_plugin: OpenInPluginHandler,
 ) -> AnyElement {
     let spacing = theme.semantic.spacing;
@@ -680,6 +683,7 @@ pub fn render(
                     i18n,
                     theme,
                     on_open_url,
+                    on_reveal_path,
                     on_open_in_plugin,
                 ))
             },
@@ -699,6 +703,7 @@ pub fn render(
         .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preview_panel(
     selected: usize,
     entry: &ClipboardEntry,
@@ -707,6 +712,7 @@ fn preview_panel(
     i18n: &I18n,
     theme: &AppTheme,
     on_open_url: OpenUrlHandler,
+    on_reveal_path: RevealPathHandler,
     on_open_in_plugin: OpenInPluginHandler,
 ) -> impl IntoElement {
     let spacing = theme.semantic.spacing;
@@ -714,6 +720,11 @@ fn preview_panel(
     let text_content = match &entry.content {
         ClipboardContent::Text(text) => Some(text.clone()),
         ClipboardContent::Image { .. } | ClipboardContent::Files(_) => None,
+    };
+    let local_path = match &entry.content {
+        ClipboardContent::Text(text) => crate::plugin::launcher::resolve_local_path(text),
+        ClipboardContent::Files(files) => files.iter().find(|path| path.exists()).cloned(),
+        ClipboardContent::Image { .. } => None,
     };
     let url = text_content.as_deref().and_then(browser_url);
     let editor_plugin = match entry.format {
@@ -782,8 +793,26 @@ fn preview_panel(
                     },
                 )
                 .when_some(text_content, |this, text| {
-                    let open_in = on_open_in_plugin.clone();
+                    let open_in_codec = on_open_in_plugin.clone();
+                    let open_in_translate = on_open_in_plugin.clone();
+                    let text_for_codec = text.clone();
                     this.child(icon_button(
+                        "clipboard-send-codec",
+                        Glyph::Codec,
+                        Some(i18n.text(Message::CodecName)),
+                        ButtonVariant::Ghost,
+                        false,
+                        theme,
+                        move |window, cx| {
+                            open_in_codec(
+                                crate::plugin::PluginId::Codec,
+                                text_for_codec.to_string(),
+                                window,
+                                cx,
+                            )
+                        },
+                    ))
+                    .child(icon_button(
                         "clipboard-send-translate",
                         Glyph::Translate,
                         Some(i18n.text(Message::TranslateName)),
@@ -791,13 +820,25 @@ fn preview_panel(
                         false,
                         theme,
                         move |window, cx| {
-                            open_in(
+                            open_in_translate(
                                 crate::plugin::PluginId::Translate,
                                 text.to_string(),
                                 window,
                                 cx,
                             )
                         },
+                    ))
+                })
+                .when_some(local_path, |this, path| {
+                    let reveal_path = on_reveal_path.clone();
+                    this.child(icon_button(
+                        "clipboard-reveal-path",
+                        Glyph::Folder,
+                        Some(i18n.text(Message::RevealInFinder)),
+                        ButtonVariant::Ghost,
+                        false,
+                        theme,
+                        move |window, cx| reveal_path(path.clone(), window, cx),
                     ))
                 })
                 .when_some(url, |this, url| {

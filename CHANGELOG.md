@@ -9,6 +9,24 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.32] - 2026-12-03
+
+### 简体中文
+
+- 新增「编解码与哈希（Codec）」工具插件：支持 Base64 编解码、URL 编解码、JWT 解析（含 Header/Payload 格式化与过期状态提示）以及 MD5 / SHA-256 实时计算，并支持从剪切板一键导入自动识别。
+- 启动器新增即时结果工具（数学表达式计算、Unix 时间戳互转 / `now`、UUID v4 生成）以及自定义前缀快捷网页搜索（内置 `gh`、`mdn`、`npm`、`cargo`、`java`、`python`、`pypi`、`bd`，可在设置页增删管理）。
+- 增强本地路径识别与快速定位：支持 `~`、引号包裹、`file://` URL、转义空格与 `:行号:列号` 路径，在启动器与剪切板预览中均可一键在 Finder / 文件管理器中打开定位。
+- 剪切板新增快捷动作：支持一键发送文本到 JSON / YAML / Markdown / 编解码 / 翻译插件，并支持 `Shift+Enter` 纯文本粘贴。
+- 修复 macOS 部分系统应用搜不到（补充扫描 `Finder.app` 与 `/System/Library/CoreServices/Applications`）、图书等应用图标空白（增加 `NSWorkspace` 图标兜底）以及中文长文本单行省略号截断异常的问题。
+
+### English
+
+- Added the **Codec & Hash** tool plugin with live Base64 encode/decode, URL encode/decode, JWT inspection (formatted Header/Payload and expiration status), and MD5 / SHA-256 hashing, including smart auto-detection when opened from Clipboard.
+- Added instant Launcher tools (math calculator, Unix timestamp converter / `now`, UUID v4 generator) and custom prefix-triggered web search (`gh`, `mdn`, `npm`, `cargo`, `java`, `python`, `pypi`, `bd`, customizable in Settings).
+- Enhanced local path recognition and quick Reveal in Finder / File Manager from both Launcher and Clipboard preview, supporting `~`, quoted paths, `file://` URLs, shell-escaped spaces, and `:line:col` suffixes.
+- Added Clipboard quick actions to send items directly to JSON, YAML, Markdown, Codec, or Translate, plus `Shift+Enter` plain-text paste.
+- Fixed missing macOS CoreServices system apps (added `Finder.app` and `/System/Library/CoreServices/Applications`), fixed blank macOS app icons such as Books via `NSWorkspace` fallback, and fixed CJK single-line ellipsis truncation.
+
 ## [0.1.31] - 2026-12-02
 
 ### 简体中文

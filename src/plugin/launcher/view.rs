@@ -326,6 +326,7 @@ fn result_icon(result: &SearchResult, selected: bool, theme: &AppTheme) -> AnyEl
             crate::plugin::protocol::ResultTitle::YamlPlugin => Glyph::Yaml,
             crate::plugin::protocol::ResultTitle::MarkdownPlugin => Glyph::Markdown,
             crate::plugin::protocol::ResultTitle::TranslatePlugin => Glyph::Translate,
+            crate::plugin::protocol::ResultTitle::CodecPlugin => Glyph::Codec,
             crate::plugin::protocol::ResultTitle::SettingsPlugin => Glyph::Appearance,
             _ => Glyph::Clipboard,
         },
