@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::{App, ClipboardItem, FocusHandle, Window};
+use gpui_kit::{App, AppContext as _, ClipboardItem, Entity, FocusHandle, Window};
 
 use self::{
     api::{Plugin, PluginKind, PluginLifecycle, PluginManifest},
@@ -121,6 +121,10 @@ pub enum PluginEvent {
     ClearClipboard,
     WriteClipboard(String),
     ImportClipboard(PluginId),
+    OpenInPlugin {
+        plugin: PluginId,
+        text: String,
+    },
     Settings(SettingsChange),
     SettingsSection(SettingsSection),
     CheckForUpdates,
@@ -170,6 +174,7 @@ pub struct PluginManager {
     registry: PluginRegistry,
     active: PluginId,
     launcher: LauncherPlugin,
+    web_search_settings: Entity<launcher::web_search::WebSearchSettingsPanel>,
     clipboard: ClipboardPlugin,
     json: JsonPlugin,
     yaml: YamlPlugin,
@@ -188,7 +193,18 @@ impl PluginManager {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let launcher = LauncherPlugin::load(PluginStorage::for_plugin(PluginId::Launcher));
+        let launcher_storage = PluginStorage::for_plugin(PluginId::Launcher);
+        let launcher = LauncherPlugin::load(launcher_storage.clone());
+        let web_searches = launcher.web_searches();
+        let web_search_settings = cx.new(|cx| {
+            launcher::web_search::WebSearchSettingsPanel::new(
+                web_searches,
+                launcher_storage,
+                preferences.locale,
+                window,
+                cx,
+            )
+        });
         let clipboard = ClipboardPlugin::load(PluginStorage::for_plugin(PluginId::Clipboard));
         let json = JsonPlugin::load(
             PluginStorage::for_plugin(PluginId::Json),
@@ -242,6 +258,7 @@ impl PluginManager {
             registry,
             active: PluginId::Launcher,
             launcher,
+            web_search_settings,
             clipboard,
             json,
             yaml,
@@ -279,6 +296,10 @@ impl PluginManager {
 
     pub fn launcher(&self) -> &LauncherPlugin {
         &self.launcher
+    }
+
+    pub fn web_search_settings(&self) -> &Entity<launcher::web_search::WebSearchSettingsPanel> {
+        &self.web_search_settings
     }
 
     pub fn clipboard(&self) -> &ClipboardPlugin {
@@ -664,6 +685,8 @@ impl PluginManager {
                     self.json.set_locale(*locale, cx);
                     self.yaml.set_locale(*locale, cx);
                     self.markdown.set_locale(*locale, cx);
+                    self.web_search_settings
+                        .update(cx, |panel, cx| panel.set_locale(*locale, window, cx));
                     vec![HostEffect::ApplyLocale(*locale)]
                 }
                 crate::plugin::system::SystemChange::PanelSizePreset(_)

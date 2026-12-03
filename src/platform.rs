@@ -2846,9 +2846,21 @@ fn macos_app_icon(app_path: &Path) -> Option<PathBuf> {
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("icns"))
                     .then_some(path)
             })
-        })?;
+        });
 
-    cache_icns_as_png(&source)
+    source
+        .as_deref()
+        .and_then(cache_icns_as_png)
+        .or_else(|| cache_nsworkspace_icon_as_png(app_path))
+}
+
+#[cfg(target_os = "macos")]
+fn is_icns_image_visible(image: &icns::Image) -> bool {
+    match image.pixel_format() {
+        icns::PixelFormat::RGBA => image.data().chunks_exact(4).any(|pixel| pixel[3] > 8),
+        icns::PixelFormat::GrayAlpha => image.data().chunks_exact(2).any(|pixel| pixel[1] > 8),
+        _ => !image.data().is_empty(),
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -2862,6 +2874,7 @@ fn cache_icns_as_png(source: &Path) -> Option<PathBuf> {
         .ok()?
         .as_secs();
     let mut hasher = DefaultHasher::new();
+    "icns-v2".hash(&mut hasher);
     source.hash(&mut hasher);
     modified.hash(&mut hasher);
 
@@ -2885,9 +2898,68 @@ fn cache_icns_as_png(source: &Path) -> Option<PathBuf> {
             }
         })?;
     let image = family.get_icon_with_type(icon_type).ok()?;
+    if !is_icns_image_visible(&image) {
+        return None;
+    }
     let temporary = target.with_extension("png.tmp");
     image
         .write_png(BufWriter::new(File::create(&temporary).ok()?))
+        .ok()?;
+    fs::rename(&temporary, &target).ok()?;
+    Some(target)
+}
+
+#[cfg(target_os = "macos")]
+fn cache_nsworkspace_icon_as_png(app_path: &Path) -> Option<PathBuf> {
+    use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSData, NSString};
+
+    let modified = app_path
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let mut hasher = DefaultHasher::new();
+    "nsworkspace-v1".hash(&mut hasher);
+    app_path.hash(&mut hasher);
+    modified.hash(&mut hasher);
+
+    let cache_dir = home_dir()?.join("Library/Caches/io.github.jclee777.jump1/icons");
+    fs::create_dir_all(&cache_dir).ok()?;
+    let target = cache_dir.join(format!("{:016x}.png", hasher.finish()));
+    if target.exists() {
+        return Some(target);
+    }
+
+    let path_str = app_path.to_str()?;
+    let ns_path = NSString::from_str(path_str);
+    let workspace = NSWorkspace::sharedWorkspace();
+    let ns_image: Option<Retained<AnyObject>> =
+        unsafe { msg_send![&workspace, iconForFile: &*ns_path] };
+    let ns_image = ns_image?;
+    let tiff_data: Option<Retained<NSData>> = unsafe { msg_send![&ns_image, TIFFRepresentation] };
+    let tiff_data = tiff_data?;
+    let bytes = unsafe { tiff_data.as_bytes_unchecked() };
+    let (width, height, mut pixels) = decode_image_data_thumbnail(bytes, 128)?;
+    if !pixels.chunks_exact(4).any(|pixel| pixel[3] > 8) {
+        return None;
+    }
+    for pixel in pixels.chunks_exact_mut(4) {
+        let alpha = pixel[3] as u16;
+        if alpha > 0 && alpha < 255 {
+            pixel[0] = ((pixel[0] as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+            pixel[1] = ((pixel[1] as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+            pixel[2] = ((pixel[2] as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+        }
+    }
+
+    let rgba = image::RgbaImage::from_raw(width, height, pixels)?;
+    let temporary = target.with_extension("png.tmp");
+    rgba.save_with_format(&temporary, image::ImageFormat::Png)
         .ok()?;
     fs::rename(&temporary, &target).ok()?;
     Some(target)

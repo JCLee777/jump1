@@ -60,6 +60,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let preview_handler = ctx.on_event.clone();
             let clear_handler = ctx.on_event.clone();
             let url_handler = ctx.on_event.clone();
+            let open_plugin_handler = ctx.on_event.clone();
             let on_back: clipboard_view::BackHandler = Rc::new(move |window, cx| {
                 back_handler(PluginEvent::Back, window, cx);
             });
@@ -86,6 +87,10 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
             let on_open_url: clipboard_view::OpenUrlHandler = Rc::new(move |url, window, cx| {
                 url_handler(PluginEvent::Action(CommandAction::Url(url)), window, cx);
             });
+            let on_open_in_plugin: clipboard_view::OpenInPluginHandler =
+                Rc::new(move |plugin, text, window, cx| {
+                    open_plugin_handler(PluginEvent::OpenInPlugin { plugin, text }, window, cx);
+                });
             clipboard_view::render(
                 window,
                 cx,
@@ -109,6 +114,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_toggle_preview,
                 on_clear,
                 on_open_url,
+                on_open_in_plugin,
             )
         }
         PluginId::Json => ctx.plugins.json().page().clone().into_any_element(),
@@ -181,6 +187,7 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_open_release,
                 on_download_update,
                 on_install_update,
+                ctx.plugins.web_search_settings().clone(),
                 ctx.plugins.translate().settings_page().clone(),
             )
         }

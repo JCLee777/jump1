@@ -104,3 +104,136 @@ pub fn list_row(id: impl Into<ElementId>, selected: bool, theme: &AppTheme) -> S
         })
         .hover(move |this| this.bg(if selected { selected_bg } else { hover_bg }))
 }
+
+/// Single-line text element that measures actual shaped width (including CJK fallback fonts)
+/// and truncates with `…` accurately when overflowing its container.
+pub fn ellipsis_text(text: impl Into<SharedString>) -> EllipsisText {
+    EllipsisText { text: text.into() }
+}
+
+pub struct EllipsisText {
+    text: SharedString,
+}
+
+impl IntoElement for EllipsisText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for EllipsisText {
+    type RequestLayoutState = Pixels;
+    type PrepaintState = Option<(ShapedLine, Pixels)>;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let text_style = window.text_style();
+        let line_height = text_style.line_height_in_pixels(window.rem_size());
+        let mut style = Style::default();
+        style.size.width = relative(1.0).into();
+        style.size.height = line_height.into();
+        style.min_size.width = px(0.).into();
+        (window.request_layout(style, [], cx), line_height)
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        line_height: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> Self::PrepaintState {
+        if self.text.is_empty() || bounds.size.width <= px(0.) {
+            return None;
+        }
+        let text_style = window.text_style();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
+        let make_run = |len: usize| {
+            [TextRun {
+                len,
+                font: text_style.font(),
+                color: text_style.color,
+                background_color: text_style.background_color,
+                underline: text_style.underline,
+                strikethrough: text_style.strikethrough,
+            }]
+        };
+
+        let text_system = window.text_system();
+        let full_runs = make_run(self.text.len());
+        let full_line = text_system.shape_line(self.text.clone(), font_size, &full_runs, None);
+        if full_line.width <= bounds.size.width {
+            return Some((full_line, *line_height));
+        }
+
+        let char_offsets: Vec<usize> = self.text.char_indices().map(|(i, _)| i).collect();
+        let mut lo = 0usize;
+        let mut hi = char_offsets.len();
+        let mut best: Option<ShapedLine> = None;
+
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            let byte_end = if mid == char_offsets.len() {
+                self.text.len()
+            } else {
+                char_offsets[mid]
+            };
+            let prefix = self.text[..byte_end].trim_end();
+            let candidate: SharedString = format!("{prefix}…").into();
+            let runs = make_run(candidate.len());
+            let shaped = text_system.shape_line(candidate, font_size, &runs, None);
+            if shaped.width <= bounds.size.width {
+                best = Some(shaped);
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+
+        let final_line = best.unwrap_or_else(|| {
+            let fallback: SharedString = "…".into();
+            let runs = make_run(fallback.len());
+            text_system.shape_line(fallback, font_size, &runs, None)
+        });
+        Some((final_line, *line_height))
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some((shaped, line_height)) = prepaint {
+            let _ = shaped.paint(
+                bounds.origin,
+                *line_height,
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        }
+    }
+}

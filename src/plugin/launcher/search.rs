@@ -158,7 +158,7 @@ fn expand_path(query: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-fn percent_encode(value: &str) -> String {
+pub(super) fn percent_encode(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

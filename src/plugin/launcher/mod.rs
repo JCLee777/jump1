@@ -1,7 +1,9 @@
 //! Default home plugin: application, path, web, and quick-action search.
 
+mod instant;
 mod search;
 pub mod view;
+pub mod web_search;
 
 pub use crate::plugin::protocol::{ApplicationEntry, CommandAction, ResultKind, SearchResult};
 pub use search::search;
@@ -136,12 +138,14 @@ impl LauncherVisibilityItem {
 
 pub struct LauncherPlugin {
     query: String,
+    query_generation: u64,
     apps: Vec<ApplicationEntry>,
     recent_paths: Vec<std::path::PathBuf>,
     recent_limit: usize,
     sort_entries_by_usage: bool,
     entry_usage: [u64; LauncherVisibilityItem::ALL.len()],
     hidden_entries: Vec<LauncherVisibilityItem>,
+    web_searches: web_search::SharedWebSearches,
     storage: Option<crate::plugin::storage::PluginStorage>,
 }
 
@@ -199,20 +203,32 @@ impl LauncherPlugin {
                     })
             })
             .unwrap_or_default();
+        let web_searches = std::rc::Rc::new(std::cell::RefCell::new(web_search::load_engines(
+            storage.as_ref(),
+        )));
         Self {
             query: String::new(),
+            query_generation: 1,
             apps: Vec::new(),
             recent_paths,
             recent_limit,
             sort_entries_by_usage,
             entry_usage,
             hidden_entries,
+            web_searches,
             storage,
         }
     }
 
+    pub fn web_searches(&self) -> web_search::SharedWebSearches {
+        self.web_searches.clone()
+    }
+
     pub fn set_query(&mut self, query: String) {
-        self.query = query;
+        if self.query != query {
+            self.query_generation = self.query_generation.wrapping_add(1);
+            self.query = query;
+        }
     }
 
     pub fn query(&self) -> &str {
@@ -220,13 +236,23 @@ impl LauncherPlugin {
     }
 
     pub fn clear_query(&mut self) {
-        self.query.clear();
+        if !self.query.is_empty() {
+            self.query_generation = self.query_generation.wrapping_add(1);
+            self.query.clear();
+        }
     }
 
     pub fn results(&self) -> Vec<SearchResult> {
         let mut results = Vec::new();
         if self.query.trim().is_empty() {
             results.extend(self.recent_results());
+        } else {
+            if let Some(custom_web) =
+                web_search::match_web_search(&self.query, &self.web_searches.borrow())
+            {
+                results.push(custom_web);
+            }
+            results.extend(instant::evaluate(&self.query, self.query_generation));
         }
         results.extend(
             search(&self.query, &self.apps)

@@ -19,7 +19,7 @@ use crate::{
     theme::{AccentColor, AppTheme, PanelSizePreset},
     ui::{
         button::{ButtonVariant, button, segmented_group, segmented_item},
-        list::{badge, section_heading},
+        list::{badge, ellipsis_text, section_heading},
         shell::{back_button, divider, header_title, kbd_hint},
         surface::{card, input_frame},
         toggle::toggle_switch,
@@ -65,6 +65,7 @@ pub fn render(
     on_open_release: OpenReleaseHandler,
     on_download_update: DownloadUpdateHandler,
     on_install_update: InstallUpdateHandler,
+    web_search_settings: Entity<crate::plugin::launcher::web_search::WebSearchSettingsPanel>,
     translate_settings: Entity<crate::plugin::translate::view::TranslateSettingsPanel>,
 ) -> AnyElement {
     let colors = theme.semantic.colors;
@@ -346,6 +347,9 @@ pub fn render(
                                                 plugin_setting_row(setting, &on_change, theme)
                                             }),
                                     )
+                                    .when(plugin == PluginId::Launcher, |this| {
+                                        this.child(web_search_settings.clone().into_any_element())
+                                    })
                                     .when(plugin == PluginId::Translate, |this| {
                                         this.child(
                                             card(theme).p(spacing.md).child(
@@ -1291,17 +1295,17 @@ fn shortcut_binding_row(
                         div()
                             .w_full()
                             .text_size(typography.sm.size)
+                            .line_height(typography.sm.line_height)
                             .text_color(if binding.query.is_empty() {
                                 colors.muted_foreground
                             } else {
                                 colors.foreground
                             })
-                            .text_ellipsis()
-                            .child(if binding.query.is_empty() {
-                                i18n.text(Message::ShortcutTargetPlaceholder).into()
+                            .child(ellipsis_text(if binding.query.is_empty() {
+                                i18n.text(Message::ShortcutTargetPlaceholder).to_owned()
                             } else {
                                 binding.query
-                            }),
+                            })),
                     )
                 }),
         )

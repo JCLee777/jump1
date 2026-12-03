@@ -13,7 +13,7 @@ use crate::{
     icon::{Glyph, glyph, tinted_badge},
     theme::AppTheme,
     ui::{
-        list::{badge, empty_state, list_row, section_heading},
+        list::{badge, ellipsis_text, empty_state, list_row, section_heading},
         shell::{divider, kbd_hint, page_root, status_bar},
     },
 };
@@ -152,11 +152,13 @@ fn result_row(
     let mut text = div()
         .flex_1()
         .min_w(px(0.))
+        .overflow_hidden()
         .flex()
         .flex_col()
         .gap(px(1.))
         .child(
             div()
+                .w_full()
                 .text_size(typography.sm.size)
                 .line_height(typography.sm.line_height)
                 .font_weight(if selected {
@@ -164,12 +166,12 @@ fn result_row(
                 } else {
                     FontWeight::NORMAL
                 })
-                .text_ellipsis()
-                .child(title),
+                .child(ellipsis_text(title)),
         );
     if !compact {
         text = text.child(
             div()
+                .w_full()
                 .text_size(px(11.))
                 .line_height(typography.xs.line_height)
                 .text_color(if selected {
@@ -177,8 +179,7 @@ fn result_row(
                 } else {
                     colors.muted_foreground
                 })
-                .text_ellipsis()
-                .child(detail),
+                .child(ellipsis_text(detail)),
         );
     }
 
@@ -308,6 +309,8 @@ fn recent_card(
                 } else {
                     colors.foreground.opacity(0.82)
                 })
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .text_ellipsis()
                 .child(title),
         )
@@ -316,6 +319,7 @@ fn recent_card(
 fn result_icon(result: &SearchResult, selected: bool, theme: &AppTheme) -> AnyElement {
     let fallback_glyph = match result.kind {
         ResultKind::Application | ResultKind::RecentApplication => Glyph::Application,
+        ResultKind::Instant => Glyph::Copy,
         ResultKind::Path | ResultKind::QuickAction => Glyph::Folder,
         ResultKind::Plugin => match result.title {
             crate::plugin::protocol::ResultTitle::JsonPlugin => Glyph::Json,

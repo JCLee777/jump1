@@ -23,6 +23,7 @@ pub enum CommandAction {
     OpenPlugin(PluginId),
     Path(PathBuf),
     Url(String),
+    CopyText(String),
 }
 
 #[derive(Clone)]
@@ -38,6 +39,7 @@ pub struct SearchResult {
 pub enum ResultKind {
     Application,
     RecentApplication,
+    Instant,
     Path,
     Plugin,
     QuickAction,
@@ -47,6 +49,7 @@ pub enum ResultKind {
 #[derive(Clone, Debug)]
 pub enum ResultTitle {
     Application(String),
+    Instant(String),
     ClipboardPlugin,
     JsonPlugin,
     YamlPlugin,
@@ -59,6 +62,7 @@ pub enum ResultTitle {
     OpenPath(String),
     OpenUrl,
     SearchWeb(String),
+    SearchCustomWeb { engine: String, query: String },
 }
 
 #[derive(Clone, Debug)]

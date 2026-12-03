@@ -251,6 +251,20 @@ impl I18n {
             (Locale::ZhCn, Message::ShortcutRecord) => "点击录制",
             (Locale::ZhCn, Message::ShortcutTargetPlaceholder) => "例如：微信、剪贴板、翻译",
             (Locale::ZhCn, Message::ShortcutConflict) => "冲突",
+            (Locale::ZhCn, Message::WebSearchTitle) => "自定义网页搜索",
+            (Locale::ZhCn, Message::WebSearchDescription) => {
+                "输入「前缀 关键词」（如 gh gpui）直接跳转对应搜索引擎"
+            }
+            (Locale::ZhCn, Message::WebSearchPrefixPlaceholder) => "前缀",
+            (Locale::ZhCn, Message::WebSearchNamePlaceholder) => "名称",
+            (Locale::ZhCn, Message::WebSearchUrlPlaceholder) => {
+                "URL 模板，例如 https://github.com/search?q={query}"
+            }
+            (Locale::ZhCn, Message::WebSearchAdd) => "添加",
+            (Locale::ZhCn, Message::WebSearchInvalidInput) => {
+                "请填写无空格前缀、名称和以 http:// 或 https:// 开头的网址"
+            }
+            (Locale::ZhCn, Message::WebSearchDuplicatePrefix) => "该前缀已存在",
             (Locale::EnUs, Message::SearchPlaceholder) => {
                 "Search apps by name or pinyin, enter a path, or search the web…"
             }
@@ -469,6 +483,20 @@ impl I18n {
                 "For example: WeChat, Clipboard, Translate"
             }
             (Locale::EnUs, Message::ShortcutConflict) => "Conflict",
+            (Locale::EnUs, Message::WebSearchTitle) => "Custom web search",
+            (Locale::EnUs, Message::WebSearchDescription) => {
+                "Type “prefix keyword” (e.g. gh gpui) in Launcher to search directly"
+            }
+            (Locale::EnUs, Message::WebSearchPrefixPlaceholder) => "Prefix",
+            (Locale::EnUs, Message::WebSearchNamePlaceholder) => "Name",
+            (Locale::EnUs, Message::WebSearchUrlPlaceholder) => {
+                "URL template, e.g. https://github.com/search?q={query}"
+            }
+            (Locale::EnUs, Message::WebSearchAdd) => "Add",
+            (Locale::EnUs, Message::WebSearchInvalidInput) => {
+                "Enter a prefix without spaces, a name, and an http(s):// URL"
+            }
+            (Locale::EnUs, Message::WebSearchDuplicatePrefix) => "That prefix already exists",
         }
     }
 
@@ -497,12 +525,14 @@ impl I18n {
         match (self.locale, kind) {
             (Locale::ZhCn, ResultKind::Application) => "应用",
             (Locale::ZhCn, ResultKind::RecentApplication) => "最近使用",
+            (Locale::ZhCn, ResultKind::Instant) => "即时结果",
             (Locale::ZhCn, ResultKind::Path) => "文件或文件夹",
             (Locale::ZhCn, ResultKind::Plugin) => "插件",
             (Locale::ZhCn, ResultKind::QuickAction) => "快捷操作",
             (Locale::ZhCn, ResultKind::Web) => "网络",
             (Locale::EnUs, ResultKind::Application) => "Application",
             (Locale::EnUs, ResultKind::RecentApplication) => "Recent",
+            (Locale::EnUs, ResultKind::Instant) => "Instant",
             (Locale::EnUs, ResultKind::Path) => "File or folder",
             (Locale::EnUs, ResultKind::Plugin) => "Plugin",
             (Locale::EnUs, ResultKind::QuickAction) => "Quick action",
@@ -513,6 +543,7 @@ impl I18n {
     pub fn result_title(&self, title: &ResultTitle) -> String {
         match (self.locale, title) {
             (_, ResultTitle::Application(name)) => name.clone(),
+            (_, ResultTitle::Instant(value)) => value.clone(),
             (Locale::ZhCn, ResultTitle::ClipboardPlugin) => "剪切板".into(),
             (Locale::ZhCn, ResultTitle::JsonPlugin) => "JSON 编辑器".into(),
             (Locale::ZhCn, ResultTitle::YamlPlugin) => "YAML 编辑器".into(),
@@ -527,6 +558,9 @@ impl I18n {
             (Locale::ZhCn, ResultTitle::SearchWeb(query)) => {
                 format!("在浏览器搜索「{query}」")
             }
+            (Locale::ZhCn, ResultTitle::SearchCustomWeb { engine, query }) => {
+                format!("在 {engine} 搜索「{query}」")
+            }
             (Locale::EnUs, ResultTitle::OpenHome) => "Home".into(),
             (Locale::EnUs, ResultTitle::ClipboardPlugin) => "Clipboard".into(),
             (Locale::EnUs, ResultTitle::JsonPlugin) => "JSON Editor".into(),
@@ -540,6 +574,9 @@ impl I18n {
             (Locale::EnUs, ResultTitle::OpenUrl) => "Open URL".into(),
             (Locale::EnUs, ResultTitle::SearchWeb(query)) => {
                 format!("Search the web for “{query}”")
+            }
+            (Locale::EnUs, ResultTitle::SearchCustomWeb { engine, query }) => {
+                format!("Search {engine} for “{query}”")
             }
         }
     }
@@ -817,6 +854,14 @@ pub enum Message {
     ShortcutRecord,
     ShortcutTargetPlaceholder,
     ShortcutConflict,
+    WebSearchTitle,
+    WebSearchDescription,
+    WebSearchPrefixPlaceholder,
+    WebSearchNamePlaceholder,
+    WebSearchUrlPlaceholder,
+    WebSearchAdd,
+    WebSearchInvalidInput,
+    WebSearchDuplicatePrefix,
 }
 
 fn format_bytes(bytes: usize) -> String {

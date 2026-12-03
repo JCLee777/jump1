@@ -373,6 +373,19 @@ impl Jump1Shell {
                             shell.close_clipboard_preview_and_focus_input(window, cx);
                             true
                         }
+                        "enter"
+                            if shell.plugins.active() == PluginId::Clipboard
+                                && event.keystroke.modifiers.shift =>
+                        {
+                            if let PluginCommand::PasteClipboard(mut item) =
+                                shell.plugins.activate(shell.selected)
+                            {
+                                // Strip native rich-text representations for plain-text paste.
+                                item.native = None;
+                                shell.paste_clipboard_item(item, window, cx);
+                            }
+                            true
+                        }
                         "enter" => {
                             shell.activate_selected(window, cx);
                             true
@@ -729,6 +742,10 @@ impl Jump1Shell {
                     self.plugins.import_clipboard(plugin, text, window, cx);
                 }
             }
+            PluginEvent::OpenInPlugin { plugin, text } => {
+                self.show_plugin(plugin, window, cx);
+                self.plugins.import_clipboard(plugin, text, window, cx);
+            }
             PluginEvent::Settings(change) => {
                 for effect in self.plugins.apply_setting(&change, window, cx) {
                     self.apply_host_effect(effect, window, cx);
@@ -940,18 +957,25 @@ impl Jump1Shell {
             self.show_plugin(*plugin, window, cx);
             return true;
         }
+        if let CommandAction::CopyText(text) = &action {
+            self.copy_clipboard_text(text.clone(), cx);
+            self.status = Some(self.i18n.text(Message::ClipboardCopied).into());
+            return true;
+        }
         let result = match &action {
             CommandAction::Application(app) => platform::launch_app(app),
             CommandAction::Path(path) => platform::open_path(path),
             CommandAction::Url(url) => platform::open_url(url),
-            CommandAction::OpenPlugin(_) => unreachable!(),
+            CommandAction::OpenPlugin(_) | CommandAction::CopyText(_) => unreachable!(),
         };
         let succeeded = result.is_ok();
         if succeeded {
             match &action {
                 CommandAction::Application(app) => self.plugins.record_application_usage(app),
                 CommandAction::Path(_) => self.plugins.record_launcher_entry_usage(&action),
-                CommandAction::OpenPlugin(_) | CommandAction::Url(_) => {}
+                CommandAction::OpenPlugin(_)
+                | CommandAction::Url(_)
+                | CommandAction::CopyText(_) => {}
             }
         }
         self.status = Some(match result {

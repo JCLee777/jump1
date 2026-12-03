@@ -81,6 +81,7 @@ impl Glyph {
             Self::Audio => 0xff3b30,       // Music Red
             Self::File => 0x64748b,        // Slate Blue-Gray
             Self::StarFilled => 0xffb300,  // Warm Amber Star
+            Self::Copy => 0x007aff,        // System Blue (Instant copy)
             Self::Plugins => 0x007aff,
             Self::Trash => 0xff3b30,
             _ => 0x007aff,

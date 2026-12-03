@@ -25,7 +25,7 @@ use crate::{
     theme::{AppTheme, fit_window_size_to_aspect_ratio},
     ui::{
         button::{ButtonVariant, button, icon_button, segmented_group, segmented_item},
-        list::{badge, empty_state, list_row},
+        list::{badge, ellipsis_text, empty_state, list_row},
         shell::{
             back_button, divider, header_bar, kbd_hint, page_root, status_bar, toolbar_separator,
             vertical_divider,
@@ -467,6 +467,8 @@ pub type FavoriteHandler = Rc<dyn for<'a, 'b> Fn(usize, &'a mut Window, &'b mut 
 pub type PreviewToggleHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type ClearHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
 pub type OpenUrlHandler = Rc<dyn for<'a, 'b> Fn(String, &'a mut Window, &'b mut App)>;
+pub type OpenInPluginHandler =
+    Rc<dyn for<'a, 'b> Fn(crate::plugin::PluginId, String, &'a mut Window, &'b mut App)>;
 
 thread_local! {
     static CLIPBOARD_HIGHLIGHTERS: RefCell<HashMap<String, SyntaxHighlighter>> = RefCell::new(HashMap::new());
@@ -498,6 +500,7 @@ pub fn render(
     on_toggle_preview: PreviewToggleHandler,
     on_clear: ClearHandler,
     on_open_url: OpenUrlHandler,
+    on_open_in_plugin: OpenInPluginHandler,
 ) -> AnyElement {
     let spacing = theme.semantic.spacing;
     let entries: Vec<_> = entries.into_iter().cloned().collect();
@@ -677,6 +680,7 @@ pub fn render(
                     i18n,
                     theme,
                     on_open_url,
+                    on_open_in_plugin,
                 ))
             },
         ))
@@ -703,12 +707,32 @@ fn preview_panel(
     i18n: &I18n,
     theme: &AppTheme,
     on_open_url: OpenUrlHandler,
+    on_open_in_plugin: OpenInPluginHandler,
 ) -> impl IntoElement {
     let spacing = theme.semantic.spacing;
     let typography = &theme.semantic.typography;
-    let url = match &entry.content {
-        ClipboardContent::Text(text) => browser_url(text),
+    let text_content = match &entry.content {
+        ClipboardContent::Text(text) => Some(text.clone()),
         ClipboardContent::Image { .. } | ClipboardContent::Files(_) => None,
+    };
+    let url = text_content.as_deref().and_then(browser_url);
+    let editor_plugin = match entry.format {
+        ClipboardFormat::Json => Some((
+            crate::plugin::PluginId::Json,
+            Glyph::Json,
+            Message::JsonName,
+        )),
+        ClipboardFormat::Yaml => Some((
+            crate::plugin::PluginId::Yaml,
+            Glyph::Yaml,
+            Message::YamlName,
+        )),
+        ClipboardFormat::Markdown => Some((
+            crate::plugin::PluginId::Markdown,
+            Glyph::Markdown,
+            Message::MarkdownName,
+        )),
+        _ => None,
     };
     let format_label = i18n.clipboard_format_label(entry.format);
     let detail =
@@ -728,7 +752,7 @@ fn preview_panel(
                 .h(px(36.))
                 .flex()
                 .items_center()
-                .gap(spacing.sm)
+                .gap(spacing.xs)
                 .border_b_1()
                 .border_color(theme.materials.divider)
                 .child(badge(format_label, false, theme))
@@ -737,11 +761,45 @@ fn preview_panel(
                         .flex_1()
                         .min_w(px(0.))
                         .text_size(typography.xs.size)
+                        .line_height(typography.xs.line_height)
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.semantic.colors.foreground)
-                        .text_ellipsis()
-                        .child(entry_title(entry, i18n)),
+                        .child(ellipsis_text(entry_title(entry, i18n))),
                 )
+                .when_some(
+                    text_content.clone().zip(editor_plugin),
+                    |this, (text, (plugin, icon, label))| {
+                        let open_in = on_open_in_plugin.clone();
+                        this.child(icon_button(
+                            "clipboard-open-editor",
+                            icon,
+                            Some(i18n.text(label)),
+                            ButtonVariant::Ghost,
+                            false,
+                            theme,
+                            move |window, cx| open_in(plugin, text.to_string(), window, cx),
+                        ))
+                    },
+                )
+                .when_some(text_content, |this, text| {
+                    let open_in = on_open_in_plugin.clone();
+                    this.child(icon_button(
+                        "clipboard-send-translate",
+                        Glyph::Translate,
+                        Some(i18n.text(Message::TranslateName)),
+                        ButtonVariant::Ghost,
+                        false,
+                        theme,
+                        move |window, cx| {
+                            open_in(
+                                crate::plugin::PluginId::Translate,
+                                text.to_string(),
+                                window,
+                                cx,
+                            )
+                        },
+                    ))
+                })
                 .when_some(url, |this, url| {
                     let open_url = on_open_url.clone();
                     this.child(icon_button(
@@ -781,9 +839,9 @@ fn preview_panel(
                 .border_t_1()
                 .border_color(theme.materials.divider)
                 .text_size(px(11.))
+                .line_height(typography.xs.line_height)
                 .text_color(theme.semantic.colors.muted_foreground)
-                .text_ellipsis()
-                .child(detail),
+                .child(ellipsis_text(detail)),
         )
 }
 
@@ -1207,10 +1265,12 @@ fn clipboard_row(
             div()
                 .flex_1()
                 .min_w(px(0.))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .child(
                     div()
+                        .w_full()
                         .text_size(px(13.))
                         .line_height(typography.sm.line_height)
                         .font_weight(if selected {
@@ -1218,11 +1278,11 @@ fn clipboard_row(
                         } else {
                             FontWeight::NORMAL
                         })
-                        .text_ellipsis()
-                        .child(title),
+                        .child(ellipsis_text(title)),
                 )
                 .child(
                     div()
+                        .w_full()
                         .text_size(px(11.))
                         .line_height(typography.xs.line_height)
                         .text_color(if selected {
@@ -1230,8 +1290,7 @@ fn clipboard_row(
                         } else {
                             colors.muted_foreground
                         })
-                        .text_ellipsis()
-                        .child(detail),
+                        .child(ellipsis_text(detail)),
                 ),
         )
         .child(badge(format_label, selected, theme))
