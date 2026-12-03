@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.34] - 2026-12-03
+
+### 简体中文
+
+- 修复升级后旧版剪切板历史 `data.bin` 中存在 16–32 MB 大图条目时导致后续历史被截断的问题：将捕获上限恢复为 32 MB，并将历史解码上限独立提升至 64 MB。
+
+### English
+
+- Fixed legacy clipboard `data.bin` truncation when upgrading past historical 16–32 MB image entries by restoring the 32 MB capture limit and raising the decoder limit to 64 MB.
+
 ## [0.1.33] - 2026-12-03
 
 ### 简体中文

@@ -21,7 +21,8 @@ use crate::platform::{self, NativeClipboard, NativeClipboardItem, NativeClipboar
 
 const HISTORY_MAGIC: &[u8; 5] = b"HDCB3";
 const LEGACY_HISTORY_MAGIC: &[u8; 5] = b"HDCB2";
-const MAX_ENTRY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_DECODE_ENTRY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_DECODED_ENTRIES: usize = 100_000;
 const MAX_PREVIEW_IMAGE_EDGE: u32 = 1024;
 
@@ -1255,7 +1256,7 @@ fn decode_entries(
             break;
         }
         let length = u32::from_le_bytes(length) as usize;
-        if length > MAX_ENTRY_BYTES {
+        if length > MAX_DECODE_ENTRY_BYTES {
             break;
         }
         let mut payload = vec![0; length];
@@ -1265,7 +1266,7 @@ fn decode_entries(
         let Some(native_length) = read_u32(&mut cursor) else {
             break;
         };
-        if native_length as usize > MAX_ENTRY_BYTES {
+        if native_length as usize > MAX_DECODE_ENTRY_BYTES {
             break;
         }
         let mut native_payload = vec![0; native_length as usize];
@@ -1376,7 +1377,7 @@ fn decode_native(bytes: &[u8]) -> Option<NativeClipboard> {
             let mut name = vec![0; name_length];
             cursor.read_exact(&mut name).ok()?;
             let data_length = read_u32(&mut cursor)? as usize;
-            if data_length > MAX_ENTRY_BYTES || data_length > bytes.len() {
+            if data_length > MAX_DECODE_ENTRY_BYTES || data_length > bytes.len() {
                 return None;
             }
             let mut data = vec![0; data_length];
