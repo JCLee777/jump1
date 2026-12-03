@@ -87,24 +87,35 @@ impl GlobalShortcuts {
     }
 }
 
-pub fn take_action(
+/// Spawns a lightweight background thread that blocks on `GlobalHotKeyEvent::receiver().recv()`
+/// (zero idle wakeups) and forwards matched `ShortcutAction`s to `on_action`.
+pub fn watch_actions(
     launcher_id: u32,
-    actions: &RwLock<HashMap<u32, u64>>,
-) -> Option<ShortcutAction> {
-    GlobalHotKeyEvent::receiver().try_iter().find_map(|event| {
-        if event.state != HotKeyState::Pressed {
-            return None;
-        }
-        if event.id == launcher_id {
-            return Some(ShortcutAction::ToggleLauncher);
-        }
-        actions
-            .read()
-            .ok()?
-            .get(&event.id)
-            .copied()
-            .map(ShortcutAction::RunBinding)
-    })
+    actions: Arc<RwLock<HashMap<u32, u64>>>,
+    on_action: impl Fn(ShortcutAction) + Send + 'static,
+) {
+    let _ = std::thread::Builder::new()
+        .name("jump1-hotkey-listener".into())
+        .spawn(move || {
+            let receiver = GlobalHotKeyEvent::receiver();
+            while let Ok(event) = receiver.recv() {
+                if event.state != HotKeyState::Pressed {
+                    continue;
+                }
+                let action = if event.id == launcher_id {
+                    Some(ShortcutAction::ToggleLauncher)
+                } else {
+                    actions
+                        .read()
+                        .ok()
+                        .and_then(|map| map.get(&event.id).copied())
+                        .map(ShortcutAction::RunBinding)
+                };
+                if let Some(action) = action {
+                    on_action(action);
+                }
+            }
+        });
 }
 
 pub fn recorded_shortcut(keystroke: &Keystroke) -> Option<String> {

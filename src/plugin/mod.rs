@@ -177,14 +177,17 @@ pub type PluginEventHandler = Rc<dyn for<'a, 'b> Fn(PluginEvent, &'a mut Window,
 pub struct PluginManager {
     registry: PluginRegistry,
     active: PluginId,
+    on_event: PluginEventHandler,
+    external_open_guard: ExternalOpenGuard,
     launcher: LauncherPlugin,
-    web_search_settings: Entity<launcher::web_search::WebSearchSettingsPanel>,
+    launcher_storage: Option<PluginStorage>,
+    web_search_settings: Option<Entity<launcher::web_search::WebSearchSettingsPanel>>,
     clipboard: ClipboardPlugin,
-    json: JsonPlugin,
-    yaml: YamlPlugin,
-    markdown: MarkdownPlugin,
-    translate: TranslatePlugin,
-    codec: CodecPlugin,
+    json: Option<JsonPlugin>,
+    yaml: Option<YamlPlugin>,
+    markdown: Option<MarkdownPlugin>,
+    translate: Option<TranslatePlugin>,
+    codec: Option<CodecPlugin>,
     settings: SettingsPlugin,
     system: SystemPlugin,
     shortcuts: ShortcutPlugin,
@@ -195,52 +198,12 @@ impl PluginManager {
         preferences: crate::state::Preferences,
         on_event: PluginEventHandler,
         external_open_guard: ExternalOpenGuard,
-        window: &mut Window,
-        cx: &mut App,
+        _window: &mut Window,
+        _cx: &mut App,
     ) -> Self {
         let launcher_storage = PluginStorage::for_plugin(PluginId::Launcher);
         let launcher = LauncherPlugin::load(launcher_storage.clone());
-        let web_searches = launcher.web_searches();
-        let web_search_settings = cx.new(|cx| {
-            launcher::web_search::WebSearchSettingsPanel::new(
-                web_searches,
-                launcher_storage,
-                preferences.locale,
-                window,
-                cx,
-            )
-        });
         let clipboard = ClipboardPlugin::load(PluginStorage::for_plugin(PluginId::Clipboard));
-        let json = JsonPlugin::load(
-            PluginStorage::for_plugin(PluginId::Json),
-            preferences.locale,
-            on_event.clone(),
-            window,
-            cx,
-        );
-        let yaml = YamlPlugin::load(
-            PluginStorage::for_plugin(PluginId::Yaml),
-            preferences.locale,
-            on_event.clone(),
-            window,
-            cx,
-        );
-        let translate = TranslatePlugin::load(
-            PluginStorage::for_plugin(PluginId::Translate),
-            preferences.locale,
-            on_event.clone(),
-            window,
-            cx,
-        );
-        let codec = CodecPlugin::new(preferences.locale, on_event.clone(), window, cx);
-        let markdown = MarkdownPlugin::load(
-            PluginStorage::for_plugin(PluginId::Markdown),
-            preferences.locale,
-            on_event,
-            external_open_guard,
-            window,
-            cx,
-        );
         let settings = SettingsPlugin::new();
         let system = SystemPlugin::new(
             preferences.theme,
@@ -253,25 +216,58 @@ impl PluginManager {
         let mut registry = PluginRegistry::default();
         registry.register(launcher.manifest());
         registry.register(clipboard.manifest());
-        registry.register(json.manifest());
-        registry.register(yaml.manifest());
-        registry.register(markdown.manifest());
-        registry.register(translate.manifest());
-        registry.register(codec.manifest());
+        registry.register(PluginManifest {
+            id: PluginId::Json,
+            name: "JSON",
+            version: "0.1.0",
+            kind: PluginKind::Page,
+            permissions: &[],
+        });
+        registry.register(PluginManifest {
+            id: PluginId::Yaml,
+            name: "YAML",
+            version: "0.1.0",
+            kind: PluginKind::Page,
+            permissions: &[],
+        });
+        registry.register(PluginManifest {
+            id: PluginId::Markdown,
+            name: "Markdown",
+            version: "0.1.0",
+            kind: PluginKind::Page,
+            permissions: &[],
+        });
+        registry.register(PluginManifest {
+            id: PluginId::Translate,
+            name: "Translate",
+            version: "0.1.0",
+            kind: PluginKind::Page,
+            permissions: &[api::PluginPermission::Network],
+        });
+        registry.register(PluginManifest {
+            id: PluginId::Codec,
+            name: "Codec",
+            version: "0.1.0",
+            kind: PluginKind::Page,
+            permissions: &[],
+        });
         registry.register(settings.manifest());
         registry.register(system.manifest());
         registry.register(shortcuts.manifest());
         let mut manager = Self {
             registry,
             active: PluginId::Launcher,
+            on_event,
+            external_open_guard,
             launcher,
-            web_search_settings,
+            launcher_storage,
+            web_search_settings: None,
             clipboard,
-            json,
-            yaml,
-            markdown,
-            translate,
-            codec,
+            json: None,
+            yaml: None,
+            markdown: None,
+            translate: None,
+            codec: None,
             settings,
             system,
             shortcuts,
@@ -282,6 +278,86 @@ impl PluginManager {
         let _ = manager.activate_plugin(PluginId::Shortcuts);
         let _ = manager.activate_plugin(PluginId::Launcher);
         manager
+    }
+
+    fn ensure_plugin(&mut self, plugin: PluginId, window: &mut Window, cx: &mut App) {
+        let locale = self.system.locale();
+        match plugin {
+            PluginId::Json if self.json.is_none() => {
+                let mut instance = JsonPlugin::load(
+                    PluginStorage::for_plugin(PluginId::Json),
+                    locale,
+                    self.on_event.clone(),
+                    window,
+                    cx,
+                );
+                let result = instance.on_load();
+                self.json = Some(instance);
+                self.record_lifecycle_result(PluginId::Json, result, PluginLifecycle::Loaded);
+            }
+            PluginId::Yaml if self.yaml.is_none() => {
+                let mut instance = YamlPlugin::load(
+                    PluginStorage::for_plugin(PluginId::Yaml),
+                    locale,
+                    self.on_event.clone(),
+                    window,
+                    cx,
+                );
+                let result = instance.on_load();
+                self.yaml = Some(instance);
+                self.record_lifecycle_result(PluginId::Yaml, result, PluginLifecycle::Loaded);
+            }
+            PluginId::Markdown if self.markdown.is_none() => {
+                let mut instance = MarkdownPlugin::load(
+                    PluginStorage::for_plugin(PluginId::Markdown),
+                    locale,
+                    self.on_event.clone(),
+                    self.external_open_guard.clone(),
+                    window,
+                    cx,
+                );
+                let result = instance.on_load();
+                self.markdown = Some(instance);
+                self.record_lifecycle_result(PluginId::Markdown, result, PluginLifecycle::Loaded);
+            }
+            PluginId::Translate if self.translate.is_none() => {
+                let mut instance = TranslatePlugin::load(
+                    PluginStorage::for_plugin(PluginId::Translate),
+                    locale,
+                    self.on_event.clone(),
+                    window,
+                    cx,
+                );
+                let result = instance.on_load();
+                self.translate = Some(instance);
+                self.record_lifecycle_result(PluginId::Translate, result, PluginLifecycle::Loaded);
+            }
+            PluginId::Codec if self.codec.is_none() => {
+                let mut instance = CodecPlugin::new(locale, self.on_event.clone(), window, cx);
+                let result = instance.on_load();
+                self.codec = Some(instance);
+                self.record_lifecycle_result(PluginId::Codec, result, PluginLifecycle::Loaded);
+            }
+            PluginId::Settings => {
+                if self.web_search_settings.is_none() {
+                    let web_searches = self.launcher.web_searches();
+                    let storage = self.launcher_storage.clone();
+                    self.web_search_settings = Some(cx.new(|cx| {
+                        launcher::web_search::WebSearchSettingsPanel::new(
+                            web_searches,
+                            storage,
+                            locale,
+                            window,
+                            cx,
+                        )
+                    }));
+                }
+                self.ensure_plugin(PluginId::Json, window, cx);
+                self.ensure_plugin(PluginId::Yaml, window, cx);
+                self.ensure_plugin(PluginId::Translate, window, cx);
+            }
+            _ => {}
+        }
     }
 
     pub fn active(&self) -> PluginId {
@@ -307,8 +383,10 @@ impl PluginManager {
         &self.launcher
     }
 
-    pub fn web_search_settings(&self) -> &Entity<launcher::web_search::WebSearchSettingsPanel> {
-        &self.web_search_settings
+    pub fn web_search_settings(
+        &self,
+    ) -> Option<&Entity<launcher::web_search::WebSearchSettingsPanel>> {
+        self.web_search_settings.as_ref()
     }
 
     pub fn clipboard(&self) -> &ClipboardPlugin {
@@ -327,32 +405,38 @@ impl PluginManager {
         self.clipboard.update_preview_image(index);
     }
 
-    pub(crate) fn track_clipboard_preview_asset(&mut self, source: ClipboardPreviewImageSource) {
-        self.clipboard.track_preview_asset(source);
+    pub(crate) fn sync_clipboard_preview_assets(
+        &mut self,
+        active: Option<&ClipboardPreviewImageSource>,
+        current_window: Option<&mut Window>,
+        cx: &mut App,
+    ) {
+        self.clipboard
+            .sync_preview_assets(active, current_window, cx);
     }
 
     pub fn leave_clipboard_page(&mut self, current_window: Option<&mut Window>, cx: &mut App) {
         self.clipboard.leave_page(current_window, cx);
     }
 
-    pub fn json(&self) -> &JsonPlugin {
-        &self.json
+    pub fn json(&self) -> Option<&JsonPlugin> {
+        self.json.as_ref()
     }
 
-    pub fn yaml(&self) -> &YamlPlugin {
-        &self.yaml
+    pub fn yaml(&self) -> Option<&YamlPlugin> {
+        self.yaml.as_ref()
     }
 
-    pub fn markdown(&self) -> &MarkdownPlugin {
-        &self.markdown
+    pub fn markdown(&self) -> Option<&MarkdownPlugin> {
+        self.markdown.as_ref()
     }
 
-    pub fn translate(&self) -> &TranslatePlugin {
-        &self.translate
+    pub fn translate(&self) -> Option<&TranslatePlugin> {
+        self.translate.as_ref()
     }
 
-    pub fn codec(&self) -> &CodecPlugin {
-        &self.codec
+    pub fn codec(&self) -> Option<&CodecPlugin> {
+        self.codec.as_ref()
     }
 
     pub fn system(&self) -> &SystemPlugin {
@@ -537,9 +621,17 @@ impl PluginManager {
         }
     }
 
-    pub fn open(&mut self, plugin: PluginId, current_window: Option<&mut Window>, cx: &mut App) {
+    pub fn open(
+        &mut self,
+        plugin: PluginId,
+        mut current_window: Option<&mut Window>,
+        cx: &mut App,
+    ) {
         if !self.registry.contains(plugin) || self.active == plugin {
             return;
+        }
+        if let Some(window) = current_window.as_deref_mut() {
+            self.ensure_plugin(plugin, window, cx);
         }
         let previous = self.active;
         if !self.runs_in_background(previous) {
@@ -569,11 +661,6 @@ impl PluginManager {
         for plugin in [
             PluginId::Launcher,
             PluginId::Clipboard,
-            PluginId::Json,
-            PluginId::Yaml,
-            PluginId::Markdown,
-            PluginId::Translate,
-            PluginId::Codec,
             PluginId::Settings,
             PluginId::System,
             PluginId::Shortcuts,
@@ -581,14 +668,10 @@ impl PluginManager {
             let result = match plugin {
                 PluginId::Launcher => self.launcher.on_load(),
                 PluginId::Clipboard => self.clipboard.on_load(),
-                PluginId::Json => self.json.on_load(),
-                PluginId::Yaml => self.yaml.on_load(),
-                PluginId::Markdown => self.markdown.on_load(),
-                PluginId::Translate => self.translate.on_load(),
-                PluginId::Codec => self.codec.on_load(),
                 PluginId::Settings => self.settings.on_load(),
                 PluginId::System => self.system.on_load(),
                 PluginId::Shortcuts => self.shortcuts.on_load(),
+                _ => Ok(()),
             };
             self.record_lifecycle_result(plugin, result, PluginLifecycle::Loaded);
         }
@@ -604,11 +687,11 @@ impl PluginManager {
         let result = match plugin {
             PluginId::Launcher => self.launcher.on_activate(),
             PluginId::Clipboard => self.clipboard.on_activate(),
-            PluginId::Json => self.json.on_activate(),
-            PluginId::Yaml => self.yaml.on_activate(),
-            PluginId::Markdown => self.markdown.on_activate(),
-            PluginId::Translate => self.translate.on_activate(),
-            PluginId::Codec => self.codec.on_activate(),
+            PluginId::Json => self.json.as_mut().map_or(Ok(()), Plugin::on_activate),
+            PluginId::Yaml => self.yaml.as_mut().map_or(Ok(()), Plugin::on_activate),
+            PluginId::Markdown => self.markdown.as_mut().map_or(Ok(()), Plugin::on_activate),
+            PluginId::Translate => self.translate.as_mut().map_or(Ok(()), Plugin::on_activate),
+            PluginId::Codec => self.codec.as_mut().map_or(Ok(()), Plugin::on_activate),
             PluginId::Settings => self.settings.on_activate(),
             PluginId::System => self.system.on_activate(),
             PluginId::Shortcuts => self.shortcuts.on_activate(),
@@ -622,11 +705,11 @@ impl PluginManager {
         let result = match plugin {
             PluginId::Launcher => self.launcher.on_suspend(),
             PluginId::Clipboard => self.clipboard.on_suspend(),
-            PluginId::Json => self.json.on_suspend(),
-            PluginId::Yaml => self.yaml.on_suspend(),
-            PluginId::Markdown => self.markdown.on_suspend(),
-            PluginId::Translate => self.translate.on_suspend(),
-            PluginId::Codec => self.codec.on_suspend(),
+            PluginId::Json => self.json.as_mut().map_or(Ok(()), Plugin::on_suspend),
+            PluginId::Yaml => self.yaml.as_mut().map_or(Ok(()), Plugin::on_suspend),
+            PluginId::Markdown => self.markdown.as_mut().map_or(Ok(()), Plugin::on_suspend),
+            PluginId::Translate => self.translate.as_mut().map_or(Ok(()), Plugin::on_suspend),
+            PluginId::Codec => self.codec.as_mut().map_or(Ok(()), Plugin::on_suspend),
             PluginId::Settings => self.settings.on_suspend(),
             PluginId::System => self.system.on_suspend(),
             PluginId::Shortcuts => self.shortcuts.on_suspend(),
@@ -644,6 +727,17 @@ impl PluginManager {
             plugin,
             result.map_or_else(PluginLifecycle::Failed, |_| success),
         );
+    }
+
+    pub fn should_read_clipboard(&mut self) -> bool {
+        if matches!(
+            self.registry.lifecycle(PluginId::Clipboard),
+            Some(PluginLifecycle::Active)
+        ) {
+            self.clipboard.should_read_clipboard()
+        } else {
+            false
+        }
     }
 
     pub fn capture_clipboard(&mut self, item: ClipboardItem) -> bool {
@@ -680,8 +774,12 @@ impl PluginManager {
     pub fn setting_definitions(&self, i18n: &crate::i18n::I18n) -> Vec<SettingDefinition> {
         let mut definitions = self.launcher.setting_definitions(i18n);
         definitions.extend(self.clipboard.setting_definitions(i18n));
-        definitions.extend(self.json.setting_definitions(i18n));
-        definitions.extend(self.yaml.setting_definitions(i18n));
+        if let Some(json) = &self.json {
+            definitions.extend(json.setting_definitions(i18n));
+        }
+        if let Some(yaml) = &self.yaml {
+            definitions.extend(yaml.setting_definitions(i18n));
+        }
         definitions
     }
 
@@ -714,12 +812,22 @@ impl PluginManager {
                 crate::plugin::system::SystemChange::Locale(locale) => {
                     self.system.apply(*change);
                     self.save_system_preferences();
-                    self.json.set_locale(*locale, cx);
-                    self.yaml.set_locale(*locale, cx);
-                    self.markdown.set_locale(*locale, cx);
-                    self.codec.set_locale(*locale, window, cx);
-                    self.web_search_settings
-                        .update(cx, |panel, cx| panel.set_locale(*locale, window, cx));
+                    if let Some(json) = &self.json {
+                        json.set_locale(*locale, cx);
+                    }
+                    if let Some(yaml) = &self.yaml {
+                        yaml.set_locale(*locale, cx);
+                    }
+                    if let Some(markdown) = &self.markdown {
+                        markdown.set_locale(*locale, cx);
+                    }
+                    if let Some(codec) = &self.codec {
+                        codec.set_locale(*locale, window, cx);
+                    }
+                    if let Some(web_search_settings) = &self.web_search_settings {
+                        web_search_settings
+                            .update(cx, |panel, cx| panel.set_locale(*locale, window, cx));
+                    }
                     vec![HostEffect::ApplyLocale(*locale)]
                 }
                 crate::plugin::system::SystemChange::PanelSizePreset(_)
@@ -746,11 +854,17 @@ impl PluginManager {
                     Vec::new()
                 }
                 PluginId::Json => {
-                    self.json.apply_setting(key, value, window, cx);
+                    self.ensure_plugin(PluginId::Json, window, cx);
+                    if let Some(json) = &mut self.json {
+                        json.apply_setting(key, value, window, cx);
+                    }
                     Vec::new()
                 }
                 PluginId::Yaml => {
-                    self.yaml.apply_setting(key, value, window, cx);
+                    self.ensure_plugin(PluginId::Yaml, window, cx);
+                    if let Some(yaml) = &mut self.yaml {
+                        yaml.apply_setting(key, value, window, cx);
+                    }
                     Vec::new()
                 }
                 _ => Vec::new(),
@@ -770,57 +884,75 @@ impl PluginManager {
 
     pub fn active_focus_handle(&self, cx: &App) -> Option<FocusHandle> {
         match self.active {
-            PluginId::Json => Some(self.json.focus_handle(cx)),
-            PluginId::Yaml => Some(self.yaml.focus_handle(cx)),
-            PluginId::Markdown => Some(self.markdown.focus_handle(cx)),
-            PluginId::Translate => Some(self.translate.focus_handle(cx)),
-            PluginId::Codec => Some(self.codec.focus_handle(cx)),
+            PluginId::Json => self.json.as_ref().map(|p| p.focus_handle(cx)),
+            PluginId::Yaml => self.yaml.as_ref().map(|p| p.focus_handle(cx)),
+            PluginId::Markdown => self.markdown.as_ref().map(|p| p.focus_handle(cx)),
+            PluginId::Translate => self.translate.as_ref().map(|p| p.focus_handle(cx)),
+            PluginId::Codec => self.codec.as_ref().map(|p| p.focus_handle(cx)),
             _ => None,
         }
     }
 
     pub fn import_clipboard(
-        &self,
+        &mut self,
         plugin: PluginId,
         text: String,
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.ensure_plugin(plugin, window, cx);
         if plugin == PluginId::Json {
-            self.json.import_text(text, window, cx);
+            if let Some(json) = &self.json {
+                json.import_text(text, window, cx);
+            }
         } else if plugin == PluginId::Yaml {
-            self.yaml.import_text(text, window, cx);
+            if let Some(yaml) = &self.yaml {
+                yaml.import_text(text, window, cx);
+            }
         } else if plugin == PluginId::Markdown {
-            self.markdown.import_text(text, window, cx);
+            if let Some(markdown) = &self.markdown {
+                markdown.import_text(text, window, cx);
+            }
         } else if plugin == PluginId::Translate {
-            self.translate.import_text(text, window, cx);
+            if let Some(translate) = &self.translate {
+                translate.import_text(text, window, cx);
+            }
         } else if plugin == PluginId::Codec {
-            self.codec.set_source_text(text, window, cx);
+            if let Some(codec) = &self.codec {
+                codec.set_source_text(text, window, cx);
+            }
         }
     }
 
     pub fn prepare_open(
-        &self,
+        &mut self,
         plugin: PluginId,
         clipboard_text: Option<String>,
         window: &mut Window,
         cx: &mut App,
     ) {
+        self.ensure_plugin(plugin, window, cx);
         if plugin == PluginId::Json {
-            if let Some(text) = clipboard_text {
-                self.json.open_with_text(text, window, cx);
+            if let (Some(json), Some(text)) = (&self.json, clipboard_text) {
+                json.open_with_text(text, window, cx);
             }
         } else if plugin == PluginId::Yaml {
-            if let Some(text) = clipboard_text {
-                self.yaml.open_with_text(text, window, cx);
+            if let (Some(yaml), Some(text)) = (&self.yaml, clipboard_text) {
+                yaml.open_with_text(text, window, cx);
             }
         } else if plugin == PluginId::Translate {
-            if let Some(text) = clipboard_text.filter(|text| !text.trim().is_empty()) {
-                self.translate.import_text(text, window, cx);
+            if let (Some(translate), Some(text)) = (
+                &self.translate,
+                clipboard_text.filter(|text| !text.trim().is_empty()),
+            ) {
+                translate.import_text(text, window, cx);
             }
         } else if plugin == PluginId::Codec {
-            if let Some(text) = clipboard_text.filter(|text| !text.trim().is_empty()) {
-                self.codec.set_source_text(text, window, cx);
+            if let (Some(codec), Some(text)) = (
+                &self.codec,
+                clipboard_text.filter(|text| !text.trim().is_empty()),
+            ) {
+                codec.set_source_text(text, window, cx);
             }
         }
     }
@@ -843,11 +975,11 @@ impl Drop for PluginManager {
             let result = match plugin {
                 PluginId::Launcher => self.launcher.on_shutdown(),
                 PluginId::Clipboard => self.clipboard.on_shutdown(),
-                PluginId::Json => self.json.on_shutdown(),
-                PluginId::Yaml => self.yaml.on_shutdown(),
-                PluginId::Markdown => self.markdown.on_shutdown(),
-                PluginId::Translate => self.translate.on_shutdown(),
-                PluginId::Codec => self.codec.on_shutdown(),
+                PluginId::Json => self.json.as_mut().map_or(Ok(()), Plugin::on_shutdown),
+                PluginId::Yaml => self.yaml.as_mut().map_or(Ok(()), Plugin::on_shutdown),
+                PluginId::Markdown => self.markdown.as_mut().map_or(Ok(()), Plugin::on_shutdown),
+                PluginId::Translate => self.translate.as_mut().map_or(Ok(()), Plugin::on_shutdown),
+                PluginId::Codec => self.codec.as_mut().map_or(Ok(()), Plugin::on_shutdown),
                 PluginId::Settings => self.settings.on_shutdown(),
                 PluginId::System => self.system.on_shutdown(),
                 PluginId::Shortcuts => self.shortcuts.on_shutdown(),

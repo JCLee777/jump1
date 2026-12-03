@@ -893,36 +893,49 @@ pub fn trigger_paste() -> Result<(), String> {
 pub fn read_native_clipboard() -> Option<NativeClipboard> {
     #[cfg(target_os = "macos")]
     {
+        use objc2::rc::autoreleasepool;
         use objc2_app_kit::NSPasteboard;
 
-        const MAX_NATIVE_BYTES: usize = 32 * 1024 * 1024;
-        let pasteboard = NSPasteboard::generalPasteboard();
-        let mut total_bytes: usize = 0;
-        let mut items = Vec::new();
-        for item in pasteboard.pasteboardItems()?.iter() {
-            let mut representations = Vec::new();
-            for data_type in item.types().iter() {
-                let type_name = data_type.to_string();
-                if type_name.starts_with("dyn.") || type_name == "org.nspasteboard.ConcealedType" {
-                    continue;
-                }
-                let Some(data) = item.dataForType(&data_type) else {
-                    continue;
-                };
-                total_bytes = total_bytes.checked_add(data.length())?;
-                if total_bytes > MAX_NATIVE_BYTES {
-                    return None;
-                }
-                representations.push(NativeClipboardRepresentation {
-                    type_name,
-                    data: data.to_vec(),
+        const MAX_NATIVE_BYTES: usize = 4 * 1024 * 1024;
+        return autoreleasepool(|_| {
+            let pasteboard = NSPasteboard::generalPasteboard();
+            let mut total_bytes: usize = 0;
+            let mut items = Vec::new();
+            for item in pasteboard.pasteboardItems()?.iter() {
+                let types = item.types();
+                let has_compressed_image = types.iter().any(|data_type| {
+                    let name = data_type.to_string();
+                    name == "public.png" || name == "public.jpeg"
                 });
+                let mut representations = Vec::new();
+                for data_type in types.iter() {
+                    let type_name = data_type.to_string();
+                    if type_name.starts_with("dyn.")
+                        || type_name == "org.nspasteboard.ConcealedType"
+                        || (has_compressed_image
+                            && (type_name == "public.tiff"
+                                || type_name == "NeXT TIFF v4.0 pasteboard type"))
+                    {
+                        continue;
+                    }
+                    let Some(data) = item.dataForType(&data_type) else {
+                        continue;
+                    };
+                    total_bytes = total_bytes.checked_add(data.length())?;
+                    if total_bytes > MAX_NATIVE_BYTES {
+                        return None;
+                    }
+                    representations.push(NativeClipboardRepresentation {
+                        type_name,
+                        data: data.to_vec(),
+                    });
+                }
+                if !representations.is_empty() {
+                    items.push(NativeClipboardItem { representations });
+                }
             }
-            if !representations.is_empty() {
-                items.push(NativeClipboardItem { representations });
-            }
-        }
-        return (!items.is_empty()).then_some(NativeClipboard { items });
+            (!items.is_empty()).then_some(NativeClipboard { items })
+        });
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -934,7 +947,9 @@ pub fn read_native_clipboard() -> Option<NativeClipboard> {
 pub fn native_clipboard_change_count() -> Option<isize> {
     #[cfg(target_os = "macos")]
     {
-        return Some(objc2_app_kit::NSPasteboard::generalPasteboard().changeCount());
+        return objc2::rc::autoreleasepool(|_| {
+            Some(objc2_app_kit::NSPasteboard::generalPasteboard().changeCount())
+        });
     }
     #[cfg(not(target_os = "macos"))]
     None
@@ -945,15 +960,17 @@ pub fn native_clipboard_is_concealed() -> bool {
     {
         use objc2_app_kit::NSPasteboard;
 
-        return NSPasteboard::generalPasteboard()
-            .pasteboardItems()
-            .is_some_and(|items| {
-                items.iter().any(|item| {
-                    item.types()
-                        .iter()
-                        .any(|data_type| data_type.to_string() == "org.nspasteboard.ConcealedType")
+        return objc2::rc::autoreleasepool(|_| {
+            NSPasteboard::generalPasteboard()
+                .pasteboardItems()
+                .is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.types().iter().any(|data_type| {
+                            data_type.to_string() == "org.nspasteboard.ConcealedType"
+                        })
+                    })
                 })
-            });
+        });
     }
     #[cfg(not(target_os = "macos"))]
     false
@@ -1017,10 +1034,12 @@ pub(crate) fn frontmost_application() -> Option<ApplicationTarget> {
     {
         use objc2_app_kit::NSWorkspace;
 
-        let application = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-        let pid = application.processIdentifier();
-        return (pid > 0 && pid != std::process::id() as i32)
-            .then_some(ApplicationTarget { process_id: pid });
+        return objc2::rc::autoreleasepool(|_| {
+            let application = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            let pid = application.processIdentifier();
+            (pid > 0 && pid != std::process::id() as i32)
+                .then_some(ApplicationTarget { process_id: pid })
+        });
     }
 
     #[cfg(target_os = "windows")]
@@ -2990,16 +3009,19 @@ fn cache_nsworkspace_icon_as_png(app_path: &Path) -> Option<PathBuf> {
         return Some(target);
     }
 
-    let path_str = app_path.to_str()?;
-    let ns_path = NSString::from_str(path_str);
-    let workspace = NSWorkspace::sharedWorkspace();
-    let ns_image: Option<Retained<AnyObject>> =
-        unsafe { msg_send![&workspace, iconForFile: &*ns_path] };
-    let ns_image = ns_image?;
-    let tiff_data: Option<Retained<NSData>> = unsafe { msg_send![&ns_image, TIFFRepresentation] };
-    let tiff_data = tiff_data?;
-    let bytes = unsafe { tiff_data.as_bytes_unchecked() };
-    let (width, height, mut pixels) = decode_image_data_thumbnail(bytes, 128)?;
+    let (width, height, mut pixels) = objc2::rc::autoreleasepool(|_| {
+        let path_str = app_path.to_str()?;
+        let ns_path = NSString::from_str(path_str);
+        let workspace = NSWorkspace::sharedWorkspace();
+        let ns_image: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&workspace, iconForFile: &*ns_path] };
+        let ns_image = ns_image?;
+        let tiff_data: Option<Retained<NSData>> =
+            unsafe { msg_send![&ns_image, TIFFRepresentation] };
+        let tiff_data = tiff_data?;
+        let bytes = unsafe { tiff_data.as_bytes_unchecked() };
+        decode_image_data_thumbnail(bytes, 128)
+    })?;
     if !pixels.chunks_exact(4).any(|pixel| pixel[3] > 8) {
         return None;
     }

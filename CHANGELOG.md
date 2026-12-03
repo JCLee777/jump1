@@ -9,6 +9,22 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.33] - 2026-12-03
+
+### 简体中文
+
+- 修复剪贴板轮询导致内存持续飙升的问题：先做零分配的 `NSPasteboard.changeCount` 变更比对，未变化时不再重复读取系统剪贴板内容。
+- 重构剪贴板图片存储与内存管理：未压缩 TIFF 截图自动无损转为 PNG，图片字节独立落盘至 `plugins/clipboard/blobs/` 按需读取（自动迁移并瘦身旧版 `data.bin`，过期条目自动清理无引用图片），移除图片与纯文本条目的冗余原生剪贴板副本，并在切换或关闭预览时即时回收 GPU 纹理。
+- 全局快捷键改为阻塞事件驱动监听，消除待机时每秒 20 次轮询唤醒并降低呼出延迟；为 macOS 剪贴板、前台应用检测及图标读取补充 `autoreleasepool`。
+- 内置工具页面（JSON、YAML、Markdown、翻译、编解码及自定义搜索设置面板）改为首次打开时懒加载，显著降低冷启动耗时与日常常驻内存。
+
+### English
+
+- Fixed high memory growth during background clipboard polling by checking `NSPasteboard.changeCount` before reading clipboard contents.
+- Reworked clipboard image storage and memory lifecycle: lossless PNG compression for uncompressed TIFF screenshots, on-disk blob storage (`plugins/clipboard/blobs/`) with lazy reads and automatic migration/garbage collection, removal of redundant native pasteboard payloads on images and plain text, and immediate GPU texture eviction when switching or closing previews.
+- Switched global hotkeys from 50ms polling to blocking event-driven listening (zero idle wakeups, lower trigger latency) and wrapped macOS Objective-C pasteboard, frontmost-app, and icon calls in `autoreleasepool`.
+- Lazy-initialized built-in tool pages (JSON, YAML, Markdown, Translate, Codec, and Web Search settings) on first open to speed up cold start and cut baseline memory usage.
+
 ## [0.1.32] - 2026-12-03
 
 ### 简体中文

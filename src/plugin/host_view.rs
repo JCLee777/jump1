@@ -127,11 +127,31 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_open_in_plugin,
             )
         }
-        PluginId::Json => ctx.plugins.json().page().clone().into_any_element(),
-        PluginId::Yaml => ctx.plugins.yaml().page().clone().into_any_element(),
-        PluginId::Markdown => ctx.plugins.markdown().page().clone().into_any_element(),
-        PluginId::Translate => ctx.plugins.translate().page().clone().into_any_element(),
-        PluginId::Codec => ctx.plugins.codec().page().clone().into_any_element(),
+        PluginId::Json => ctx
+            .plugins
+            .json()
+            .map(|p| p.page().clone().into_any_element())
+            .unwrap_or_else(|| gpui_kit::div().into_any_element()),
+        PluginId::Yaml => ctx
+            .plugins
+            .yaml()
+            .map(|p| p.page().clone().into_any_element())
+            .unwrap_or_else(|| gpui_kit::div().into_any_element()),
+        PluginId::Markdown => ctx
+            .plugins
+            .markdown()
+            .map(|p| p.page().clone().into_any_element())
+            .unwrap_or_else(|| gpui_kit::div().into_any_element()),
+        PluginId::Translate => ctx
+            .plugins
+            .translate()
+            .map(|p| p.page().clone().into_any_element())
+            .unwrap_or_else(|| gpui_kit::div().into_any_element()),
+        PluginId::Codec => ctx
+            .plugins
+            .codec()
+            .map(|p| p.page().clone().into_any_element())
+            .unwrap_or_else(|| gpui_kit::div().into_any_element()),
         PluginId::Settings => {
             let back_handler = ctx.on_event.clone();
             let change_handler = ctx.on_event;
@@ -198,8 +218,15 @@ pub fn render(window: &mut Window, cx: &mut App, ctx: HostRenderContext<'_>) -> 
                 on_open_release,
                 on_download_update,
                 on_install_update,
-                ctx.plugins.web_search_settings().clone(),
-                ctx.plugins.translate().settings_page().clone(),
+                ctx.plugins
+                    .web_search_settings()
+                    .expect("web search settings initialized on open")
+                    .clone(),
+                ctx.plugins
+                    .translate()
+                    .expect("translate plugin initialized on settings open")
+                    .settings_page()
+                    .clone(),
             )
         }
         PluginId::System | PluginId::Shortcuts => {

@@ -458,33 +458,35 @@ impl Jump1Shell {
             let shortcut_actions = shortcuts.actions();
             let window_handle = window.window_handle();
             let shortcut_shell = cx.entity().downgrade();
-            let timer = cx.background_executor().clone();
+            let (hotkey_tx, mut hotkey_rx) = futures::channel::mpsc::unbounded::<ShortcutAction>();
+            hotkey::watch_actions(launcher_id, shortcut_actions, move |action| {
+                let _ = hotkey_tx.unbounded_send(action);
+            });
             cx.spawn(async move |_, cx| {
-                loop {
-                    timer.timer(Duration::from_millis(50)).await;
-                    if let Some(action) = hotkey::take_action(launcher_id, &shortcut_actions) {
-                        let alive = window_handle
-                            .update(cx, |_, window, cx| {
-                                shortcut_shell
-                                    .update(cx, |shell, cx| {
-                                        if shell.update_prompt_is_visible() {
-                                            return;
+                use futures::StreamExt as _;
+
+                while let Some(action) = hotkey_rx.next().await {
+                    let alive = window_handle
+                        .update(cx, |_, window, cx| {
+                            shortcut_shell
+                                .update(cx, |shell, cx| {
+                                    if shell.update_prompt_is_visible() {
+                                        return;
+                                    }
+                                    match action {
+                                        ShortcutAction::ToggleLauncher => {
+                                            shell.toggle_panel(window, cx)
                                         }
-                                        match action {
-                                            ShortcutAction::ToggleLauncher => {
-                                                shell.toggle_panel(window, cx)
-                                            }
-                                            ShortcutAction::RunBinding(id) => {
-                                                shell.run_shortcut_binding(id, window, cx)
-                                            }
+                                        ShortcutAction::RunBinding(id) => {
+                                            shell.run_shortcut_binding(id, window, cx)
                                         }
-                                    })
-                                    .is_ok()
-                            })
-                            .unwrap_or(false);
-                        if !alive {
-                            break;
-                        }
+                                    }
+                                })
+                                .is_ok()
+                        })
+                        .unwrap_or(false);
+                    if !alive {
+                        break;
                     }
                 }
             })
@@ -552,9 +554,10 @@ impl Jump1Shell {
                     if let Some(target) = platform::frontmost_application() {
                         shell.previous_application = Some(target);
                     }
-                    let changed = cx
-                        .read_from_clipboard()
-                        .is_some_and(|item| shell.plugins.capture_clipboard(item));
+                    let changed = shell.plugins.should_read_clipboard()
+                        && cx
+                            .read_from_clipboard()
+                            .is_some_and(|item| shell.plugins.capture_clipboard(item));
                     if changed {
                         shell.selected = 0;
                         shell.scroll_to_result(0);
@@ -1322,21 +1325,23 @@ impl Jump1Shell {
 impl Render for Jump1Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let drag_state = window.use_state(cx, |_, _| MainWindowDragState { should_move: false });
-        let clipboard_preview_image = if self.plugins.active() == PluginId::Clipboard
+        let active_preview_source = if self.plugins.active() == PluginId::Clipboard
             && self.plugins.clipboard().preview_open()
         {
-            self.plugins
-                .clipboard()
-                .preview_source()
-                .and_then(|source| {
-                    self.plugins.track_clipboard_preview_asset(source.clone());
-                    window
-                        .use_asset::<AssetLogger<ClipboardPreviewImageAsset>>(&source, cx)
-                        .and_then(Result::ok)
-                })
+            self.plugins.clipboard().preview_source()
         } else {
             None
         };
+        self.plugins.sync_clipboard_preview_assets(
+            active_preview_source.as_ref(),
+            Some(window),
+            cx,
+        );
+        let clipboard_preview_image = active_preview_source.and_then(|source| {
+            window
+                .use_asset::<AssetLogger<ClipboardPreviewImageAsset>>(&source, cx)
+                .and_then(Result::ok)
+        });
 
         let theme = AppTheme::resolve(cx);
         let shell = cx.entity();

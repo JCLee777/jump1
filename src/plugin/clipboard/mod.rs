@@ -21,7 +21,7 @@ use crate::platform::{self, NativeClipboard, NativeClipboardItem, NativeClipboar
 
 const HISTORY_MAGIC: &[u8; 5] = b"HDCB3";
 const LEGACY_HISTORY_MAGIC: &[u8; 5] = b"HDCB2";
-const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ENTRY_BYTES: usize = 16 * 1024 * 1024;
 const MAX_DECODED_ENTRIES: usize = 100_000;
 const MAX_PREVIEW_IMAGE_EDGE: u32 = 1024;
 
@@ -120,12 +120,15 @@ impl Asset for ClipboardPreviewImageAsset {
 
 pub(crate) fn preview_image_source(entry: &ClipboardEntry) -> Option<ClipboardPreviewImageSource> {
     match &entry.content {
-        ClipboardContent::Image { format, bytes, .. } => {
-            Some(ClipboardPreviewImageSource::Clipboard {
+        ClipboardContent::Image {
+            format, payload, ..
+        } => match payload {
+            ImagePayload::Disk(path) => Some(ClipboardPreviewImageSource::File(path.clone())),
+            ImagePayload::Inline(bytes) => Some(ClipboardPreviewImageSource::Clipboard {
                 format: *format,
                 bytes: bytes.clone(),
-            })
-        }
+            }),
+        },
         ClipboardContent::Files(paths)
             if entry.format == ClipboardFormat::Image && paths.len() == 1 =>
         {
@@ -139,16 +142,27 @@ pub(crate) fn image_aspect_ratio(entry: &ClipboardEntry) -> Option<f32> {
     let dimensions = match &entry.content {
         ClipboardContent::Image {
             format: ImageFormat::Svg,
-            bytes,
+            payload,
             ..
-        } => svg_dimensions(bytes)?,
-        ClipboardContent::Image { format, bytes, .. } => {
-            let format = raster_image_format(*format)?;
-            let decoder = image::ImageReader::with_format(Cursor::new(bytes.as_ref()), format)
-                .into_decoder()
-                .ok()?;
-            return aspect_ratio_from_decoder(decoder);
+        } => {
+            let bytes = payload.read_bytes()?;
+            svg_dimensions(&bytes)?
         }
+        ClipboardContent::Image {
+            format, payload, ..
+        } => match payload {
+            ImagePayload::Disk(path) => {
+                let decoder = image::ImageReader::open(path).ok()?.into_decoder().ok()?;
+                return aspect_ratio_from_decoder(decoder);
+            }
+            ImagePayload::Inline(bytes) => {
+                let format = raster_image_format(*format)?;
+                let decoder = image::ImageReader::with_format(Cursor::new(bytes.as_ref()), format)
+                    .into_decoder()
+                    .ok()?;
+                return aspect_ratio_from_decoder(decoder);
+            }
+        },
         ClipboardContent::Files(paths)
             if entry.format == ClipboardFormat::Image && paths.len() == 1 =>
         {
@@ -339,11 +353,28 @@ impl HistoryLimit {
 }
 
 #[derive(Clone, Debug)]
+pub enum ImagePayload {
+    Disk(PathBuf),
+    Inline(Arc<[u8]>),
+}
+
+impl ImagePayload {
+    fn read_bytes(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::Disk(path) => fs::read(path).ok(),
+            Self::Inline(bytes) => Some(bytes.to_vec()),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub enum ClipboardContent {
     Text(Arc<str>),
     Image {
         format: ImageFormat,
-        bytes: Arc<[u8]>,
+        payload: ImagePayload,
+        size: usize,
+        hash: u64,
         id: u64,
     },
     Files(Arc<[PathBuf]>),
@@ -352,7 +383,7 @@ impl ClipboardContent {
     pub fn size(&self) -> usize {
         match self {
             Self::Text(value) => value.len(),
-            Self::Image { bytes, .. } => bytes.len(),
+            Self::Image { size, .. } => *size,
             Self::Files(paths) => paths.iter().map(|path| path.as_os_str().len()).sum(),
         }
     }
@@ -372,12 +403,18 @@ impl ClipboardContent {
             (Self::Text(a), Self::Text(b)) => a == b,
             (
                 Self::Image {
-                    id: a, bytes: ab, ..
+                    id: a,
+                    size: sa,
+                    hash: ha,
+                    ..
                 },
                 Self::Image {
-                    id: b, bytes: bb, ..
+                    id: b,
+                    size: sb,
+                    hash: hb,
+                    ..
                 },
-            ) => a == b || ab == bb,
+            ) => a == b || (sa == sb && ha == hb),
             (Self::Files(a), Self::Files(b)) => a == b,
             _ => false,
         }
@@ -385,8 +422,11 @@ impl ClipboardContent {
     pub fn to_clipboard_item(&self) -> ClipboardItem {
         match self {
             Self::Text(value) => ClipboardItem::new_string(value.to_string()),
-            Self::Image { format, bytes, .. } => {
-                ClipboardItem::new_image(&Image::from_bytes(*format, bytes.to_vec()))
+            Self::Image {
+                format, payload, ..
+            } => {
+                let bytes = payload.read_bytes().unwrap_or_default();
+                ClipboardItem::new_image(&Image::from_bytes(*format, bytes))
             }
             Self::Files(paths) => ClipboardItem {
                 entries: vec![SystemEntry::ExternalPaths(ExternalPaths(
@@ -516,11 +556,55 @@ impl ClipboardPlugin {
             .as_deref()
             .and_then(HistoryLimit::parse)
             .unwrap_or(HistoryLimit::Limited(100));
-        let entries = storage
+        let blobs_dir = storage.as_ref().map(|s| s.root().join("blobs"));
+        let mut entries = storage
             .as_ref()
             .and_then(|s| s.read("data.bin"))
-            .map(|bytes| decode(&bytes))
+            .map(|bytes| decode(&bytes, blobs_dir.as_deref()))
             .unwrap_or_default();
+        let mut migrated = false;
+        entries.retain_mut(|entry| {
+            if let Some(native) = entry.native.as_deref() {
+                if !should_keep_native(&entry.content, native) {
+                    entry.native = None;
+                    migrated = true;
+                }
+            }
+            if let ClipboardContent::Image {
+                format,
+                payload,
+                size,
+                hash,
+                ..
+            } = &mut entry.content
+            {
+                match payload {
+                    ImagePayload::Disk(path) => {
+                        if !path.is_file() {
+                            migrated = true;
+                            return false;
+                        }
+                    }
+                    ImagePayload::Inline(inline_bytes) => {
+                        let (new_format, new_bytes) =
+                            compress_tiff_if_needed(*format, inline_bytes);
+                        *format = new_format;
+                        *size = new_bytes.len();
+                        *hash = hash_bytes(&new_bytes);
+                        if let Some(dir) = blobs_dir.as_deref() {
+                            if let Some(path) = write_image_blob(dir, *format, *hash, &new_bytes) {
+                                *payload = ImagePayload::Disk(path);
+                                migrated = true;
+                            }
+                        } else if new_format != *format {
+                            *payload = ImagePayload::Inline(new_bytes);
+                            migrated = true;
+                        }
+                    }
+                }
+            }
+            true
+        });
         let mut plugin = Self {
             entries,
             storage,
@@ -531,11 +615,12 @@ impl ClipboardPlugin {
             preview_open: false,
             preview_source: None,
             preview_assets: HashSet::new(),
-            dirty: false,
+            dirty: migrated,
             ignored_clipboard: None,
             last_native_change_count: None,
         };
         plugin.apply_limit();
+        plugin.gc_unused_blobs();
         plugin
     }
     pub fn setting_definitions(
@@ -618,12 +703,20 @@ impl ClipboardPlugin {
         }
         self.preview_source = source;
     }
-    pub(crate) fn track_preview_asset(&mut self, source: ClipboardPreviewImageSource) {
-        self.preview_assets.insert(source);
-    }
-    pub fn leave_page(&mut self, mut current_window: Option<&mut Window>, cx: &mut App) {
-        self.close_preview();
-        for source in self.preview_assets.drain() {
+    pub(crate) fn sync_preview_assets(
+        &mut self,
+        active: Option<&ClipboardPreviewImageSource>,
+        mut current_window: Option<&mut Window>,
+        cx: &mut App,
+    ) {
+        let stale: Vec<_> = self
+            .preview_assets
+            .iter()
+            .filter(|source| active != Some(*source))
+            .cloned()
+            .collect();
+        for source in stale {
+            self.preview_assets.remove(&source);
             if let Some(Ok(image)) =
                 cx.fetch_asset::<AssetLogger<ClipboardPreviewImageAsset>>(&source)
             {
@@ -631,6 +724,13 @@ impl ClipboardPlugin {
             }
             cx.remove_asset::<AssetLogger<ClipboardPreviewImageAsset>>(&source);
         }
+        if let Some(source) = active {
+            self.preview_assets.insert(source.clone());
+        }
+    }
+    pub fn leave_page(&mut self, current_window: Option<&mut Window>, cx: &mut App) {
+        self.close_preview();
+        self.sync_preview_assets(None, current_window, cx);
     }
     pub fn sort_mode(&self) -> ClipboardSortMode {
         self.sort_mode
@@ -716,6 +816,17 @@ impl ClipboardPlugin {
         self.dirty = true;
         Some(selection)
     }
+    /// Returns `true` if the OS clipboard may have changed since the last capture
+    /// and should be read; flushes any deferred persistence when unchanged.
+    pub fn should_read_clipboard(&mut self) -> bool {
+        let change_count = platform::native_clipboard_change_count();
+        if change_count.is_some() && change_count == self.last_native_change_count {
+            self.persist_if_dirty();
+            return false;
+        }
+        true
+    }
+
     pub fn capture(&mut self, item: ClipboardItem) -> bool {
         let change_count = platform::native_clipboard_change_count();
         if change_count.is_some() && change_count == self.last_native_change_count {
@@ -729,10 +840,12 @@ impl ClipboardPlugin {
         }
         let native = platform::read_native_clipboard();
         self.last_native_change_count = change_count;
-        let Some(content) = content_from_item(item) else {
+        let blobs_dir = self.storage.as_ref().map(|s| s.root().join("blobs"));
+        let Some(content) = content_from_item(item, blobs_dir.as_deref()) else {
             self.persist_if_dirty();
             return false;
         };
+        let native = native.filter(|native| should_keep_native(&content, native));
         if change_count.is_none()
             && self
                 .ignored_clipboard
@@ -780,6 +893,7 @@ impl ClipboardPlugin {
             },
         );
         self.apply_limit();
+        self.gc_unused_blobs();
         self.persist();
         self.dirty = false;
         true
@@ -788,6 +902,7 @@ impl ClipboardPlugin {
         self.close_preview();
         self.ignore_item(current_clipboard);
         self.entries.retain(|entry| entry.is_favorite);
+        self.gc_unused_blobs();
         self.persist();
         self.dirty = false;
     }
@@ -796,8 +911,33 @@ impl ClipboardPlugin {
         self.ignored_clipboard = if self.last_native_change_count.is_some() {
             None
         } else {
-            item.and_then(content_from_item)
+            item.and_then(|item| content_from_item(item, None))
         };
+    }
+    fn gc_unused_blobs(&self) {
+        let Some(blobs_dir) = self.storage.as_ref().map(|s| s.root().join("blobs")) else {
+            return;
+        };
+        let Ok(read_dir) = fs::read_dir(&blobs_dir) else {
+            return;
+        };
+        let live: HashSet<&Path> = self
+            .entries
+            .iter()
+            .filter_map(|entry| match &entry.content {
+                ClipboardContent::Image {
+                    payload: ImagePayload::Disk(path),
+                    ..
+                } => Some(path.as_path()),
+                _ => None,
+            })
+            .collect();
+        for dir_entry in read_dir.flatten() {
+            let path = dir_entry.path();
+            if path.is_file() && !live.contains(path.as_path()) {
+                let _ = fs::remove_file(path);
+            }
+        }
     }
     fn apply_limit(&mut self) {
         if let HistoryLimit::Limited(limit) = self.history_limit {
@@ -830,7 +970,7 @@ impl ClipboardPlugin {
     }
 }
 
-fn content_from_item(item: ClipboardItem) -> Option<ClipboardContent> {
+fn content_from_item(item: ClipboardItem, blobs_dir: Option<&Path>) -> Option<ClipboardContent> {
     let entries: Vec<_> = item.into_entries().collect();
     for entry in &entries {
         if let SystemEntry::ExternalPaths(paths) = entry {
@@ -843,9 +983,17 @@ fn content_from_item(item: ClipboardItem) -> Option<ClipboardContent> {
     }
     for entry in &entries {
         if let SystemEntry::Image(image) = entry {
+            let (format, bytes) = compress_tiff_if_needed(image.format(), image.bytes());
+            let size = bytes.len();
+            let hash = hash_bytes(&bytes);
+            let payload = blobs_dir
+                .and_then(|dir| write_image_blob(dir, format, hash, &bytes))
+                .map_or(ImagePayload::Inline(bytes), ImagePayload::Disk);
             return Some(ClipboardContent::Image {
-                format: image.format(),
-                bytes: image.bytes().to_vec().into(),
+                format,
+                payload,
+                size,
+                hash,
                 id: image.id,
             });
         }
@@ -856,6 +1004,59 @@ fn content_from_item(item: ClipboardItem) -> Option<ClipboardContent> {
         }
         _ => None,
     })
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn write_image_blob(dir: &Path, format: ImageFormat, hash: u64, bytes: &[u8]) -> Option<PathBuf> {
+    fs::create_dir_all(dir).ok()?;
+    let path = dir.join(format!("{hash:016x}.{}", format.extension()));
+    if !path.is_file() {
+        let tmp = dir.join(format!("{hash:016x}.tmp"));
+        if fs::write(&tmp, bytes).is_err() || fs::rename(&tmp, &path).is_err() {
+            let _ = fs::remove_file(tmp);
+            return None;
+        }
+    }
+    Some(path)
+}
+
+fn should_keep_native(content: &ClipboardContent, native: &NativeClipboard) -> bool {
+    match content {
+        ClipboardContent::Image { .. } => false,
+        ClipboardContent::Files(_) => true,
+        ClipboardContent::Text(_) => native.items.iter().any(|item| {
+            item.representations.iter().any(|rep| {
+                matches!(
+                    rep.type_name.as_str(),
+                    "public.html"
+                        | "public.rtf"
+                        | "com.apple.flat-rtfd"
+                        | "Apple Web Archive pasteboard type"
+                )
+            })
+        }),
+    }
+}
+
+fn compress_tiff_if_needed(format: ImageFormat, bytes: &[u8]) -> (ImageFormat, Arc<[u8]>) {
+    if format == ImageFormat::Tiff {
+        if let Ok(decoded) = image::load_from_memory_with_format(bytes, image::ImageFormat::Tiff) {
+            let mut png_bytes = Vec::new();
+            if decoded
+                .write_to(&mut Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+                .is_ok()
+                && png_bytes.len() < bytes.len()
+            {
+                return (ImageFormat::Png, png_bytes.into());
+            }
+        }
+    }
+    (format, bytes.to_vec().into())
 }
 
 fn detect_format(content: &ClipboardContent) -> ClipboardFormat {
@@ -962,10 +1163,31 @@ fn encode(entries: &[ClipboardEntry]) -> Vec<u8> {
     for entry in entries {
         let (kind, payload) = match &entry.content {
             ClipboardContent::Text(value) => (0, value.as_bytes().to_vec()),
-            ClipboardContent::Image { format, bytes, .. } => {
+            ClipboardContent::Image {
+                format,
+                payload: ImagePayload::Inline(bytes),
+                ..
+            } => {
                 let mut value = vec![image_code(*format)];
                 value.extend_from_slice(bytes);
                 (1, value)
+            }
+            ClipboardContent::Image {
+                format,
+                payload: ImagePayload::Disk(path),
+                size,
+                hash,
+                ..
+            } => {
+                let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                let mut value = Vec::with_capacity(1 + 8 + 8 + file_name.len());
+                value.push(image_code(*format));
+                value.extend_from_slice(&(*size as u64).to_le_bytes());
+                value.extend_from_slice(&hash.to_le_bytes());
+                value.extend_from_slice(file_name.as_bytes());
+                (3, value)
             }
             ClipboardContent::Files(paths) => (
                 2,
@@ -996,16 +1218,20 @@ fn encode(entries: &[ClipboardEntry]) -> Vec<u8> {
     }
     output
 }
-fn decode(bytes: &[u8]) -> Vec<ClipboardEntry> {
+fn decode(bytes: &[u8], blobs_dir: Option<&Path>) -> Vec<ClipboardEntry> {
     if bytes.starts_with(HISTORY_MAGIC) {
-        decode_entries(&bytes[HISTORY_MAGIC.len()..], true)
+        decode_entries(&bytes[HISTORY_MAGIC.len()..], true, blobs_dir)
     } else if bytes.starts_with(LEGACY_HISTORY_MAGIC) {
-        decode_entries(&bytes[LEGACY_HISTORY_MAGIC.len()..], false)
+        decode_entries(&bytes[LEGACY_HISTORY_MAGIC.len()..], false, blobs_dir)
     } else {
         Vec::new()
     }
 }
-fn decode_entries(bytes: &[u8], includes_favorite: bool) -> Vec<ClipboardEntry> {
+fn decode_entries(
+    bytes: &[u8],
+    includes_favorite: bool,
+    blobs_dir: Option<&Path>,
+) -> Vec<ClipboardEntry> {
     let mut cursor = Cursor::new(bytes);
     let mut entries = Vec::new();
     while entries.len() < MAX_DECODED_ENTRIES {
@@ -1050,13 +1276,34 @@ fn decode_entries(bytes: &[u8], includes_favorite: bool) -> Vec<ClipboardEntry> 
             0 => String::from_utf8(payload)
                 .ok()
                 .map(|v| ClipboardContent::Text(v.into())),
-            1 if !payload.is_empty() => {
-                image_from_code(payload[0]).map(|format| ClipboardContent::Image {
+            1 if !payload.is_empty() => image_from_code(payload[0]).map(|format| {
+                let bytes: Arc<[u8]> = payload[1..].to_vec().into();
+                let size = bytes.len();
+                let hash = hash_bytes(&bytes);
+                ClipboardContent::Image {
                     format,
-                    bytes: payload[1..].to_vec().into(),
+                    payload: ImagePayload::Inline(bytes),
+                    size,
+                    hash,
+                    id: u64::from_le_bytes(timestamp),
+                }
+            }),
+            3 if payload.len() > 17 => image_from_code(payload[0]).and_then(|format| {
+                let dir = blobs_dir?;
+                let size = u64::from_le_bytes(payload[1..9].try_into().ok()?) as usize;
+                let hash = u64::from_le_bytes(payload[9..17].try_into().ok()?);
+                let file_name = std::str::from_utf8(&payload[17..]).ok()?;
+                if file_name.is_empty() || file_name.contains('/') || file_name.contains('\\') {
+                    return None;
+                }
+                Some(ClipboardContent::Image {
+                    format,
+                    payload: ImagePayload::Disk(dir.join(file_name)),
+                    size,
+                    hash,
                     id: u64::from_le_bytes(timestamp),
                 })
-            }
+            }),
             2 => String::from_utf8(payload).ok().map(|v| {
                 ClipboardContent::Files(
                     v.split('\0')
