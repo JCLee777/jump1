@@ -995,7 +995,7 @@ impl Jump1Shell {
     }
 
     fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.is_window_active() {
+        if platform::is_panel_visible(window) && window.is_window_active() {
             self.hide_panel(window, cx);
             return;
         }
@@ -1009,11 +1009,11 @@ impl Jump1Shell {
     }
 
     fn activate_panel_window(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !window.is_window_active() {
+        if !platform::is_panel_visible(window) {
             platform::center_window_on_pointer(window);
         }
-        platform::show_panel_window(window);
         cx.activate(true);
+        platform::show_panel_window(window);
         window.activate_window();
     }
 

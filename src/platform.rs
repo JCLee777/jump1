@@ -1091,6 +1091,36 @@ pub(crate) fn activate_application(target: ApplicationTarget) -> Result<(), Stri
     }
 }
 
+pub(crate) fn is_panel_visible(window: &gpui_kit::Window) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSView;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return window.is_window_active();
+        };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+            return window.is_window_active();
+        };
+        return objc2::rc::autoreleasepool(|_| {
+            let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+            view.window()
+                .is_some_and(|native_window| native_window.isVisible())
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        windows_platform::is_panel_visible(window)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        window.is_window_active()
+    }
+}
+
 pub(crate) fn hide_panel_window(window: &gpui_kit::Window) {
     #[cfg(target_os = "macos")]
     {
@@ -1104,10 +1134,12 @@ pub(crate) fn hide_panel_window(window: &gpui_kit::Window) {
             return;
         };
         // Hide only the launcher panel so pinned clipboard windows stay visible.
-        let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-        if let Some(native_window) = view.window() {
-            native_window.orderOut(None);
-        }
+        objc2::rc::autoreleasepool(|_| {
+            let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+            if let Some(native_window) = view.window() {
+                native_window.orderOut(None);
+            }
+        });
     }
 
     #[cfg(target_os = "windows")]
@@ -1123,10 +1155,30 @@ pub(crate) fn install_tray_icon(window: &gpui_kit::Window) {
 }
 
 pub(crate) fn show_panel_window(window: &gpui_kit::Window) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSView;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+            return;
+        };
+        objc2::rc::autoreleasepool(|_| {
+            let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+            if let Some(native_window) = view.window() {
+                native_window.orderFrontRegardless();
+                native_window.makeKeyAndOrderFront(None);
+            }
+        });
+    }
+
     #[cfg(target_os = "windows")]
     windows_platform::show_panel_window(window);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
 }
 
@@ -1618,6 +1670,11 @@ mod windows_platform {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         }
+    }
+
+    pub(super) fn is_panel_visible(window: &gpui_kit::Window) -> bool {
+        window_hwnd(window)
+            .is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 })
     }
 
     pub(super) fn hide_panel_window(window: &gpui_kit::Window) {

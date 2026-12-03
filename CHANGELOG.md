@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.35] - 2026-12-03
+
+### 简体中文
+
+- 修复 macOS 下偶发按主快捷键无法呼出面板的问题：改用原生窗口可见性（`isVisible`）联合判断显隐避免状态脱节误隐藏，并补齐 macOS 端 `show_panel_window`（`orderFrontRegardless` + `makeKeyAndOrderFront`）确保全屏应用与跨桌面空间下稳定弹出。
+
+### English
+
+- Fixed an intermittent issue on macOS where pressing the launcher hotkey failed to show the panel: checked native window visibility (`isVisible`) alongside active state to prevent accidental hide toggles, and implemented macOS `show_panel_window` using `orderFrontRegardless` + `makeKeyAndOrderFront` for reliable activation across full-screen spaces.
+
 ## [0.1.34] - 2026-12-03
 
 ### 简体中文
