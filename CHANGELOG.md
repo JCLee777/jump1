@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.40] - 2026-12-18
+
+### 简体中文
+
+- 修复 macOS 在终端密码提示等启用 Secure Event Input 的场景下呼出启动器时面板无法获得键盘焦点的问题：检测安全输入状态并临时使用非激活面板成为 key window，不再尝试抢占应用激活。
+
+### English
+
+- Fixed an issue on macOS where invoking the launcher during a terminal password prompt or other Secure Event Input session left the panel without keyboard focus: detect secure input and temporarily present the panel as a non-activating key window instead of trying to steal app activation.
+
 ## [0.1.39] - 2026-12-18
 
 ### 简体中文

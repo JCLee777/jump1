@@ -564,7 +564,9 @@ impl Jump1Shell {
             {
                 // Ignore transient resign-key notifications while the panel is taking focus
                 // from another app's text input or IME session.
-                cx.activate(true);
+                if !platform::secure_input_enabled() {
+                    cx.activate(true);
+                }
                 platform::show_panel_window(window);
             } else {
                 this.hide_panel(window, cx);
@@ -1437,7 +1439,9 @@ impl Jump1Shell {
             platform::center_window_on_pointer(window);
         }
         self.panel_activated_at = Some(Instant::now());
-        cx.activate(true);
+        if !platform::secure_input_enabled() {
+            cx.activate(true);
+        }
         platform::show_panel_window(window);
         window.activate_window();
         #[cfg(target_os = "macos")]
@@ -1452,7 +1456,9 @@ impl Jump1Shell {
                         return;
                     }
                     if !window.is_window_active() {
-                        cx.activate(true);
+                        if !platform::secure_input_enabled() {
+                            cx.activate(true);
+                        }
                         platform::show_panel_window(window);
                         window.activate_window();
                     }

@@ -1450,11 +1450,30 @@ pub(crate) fn install_tray_icon(window: &gpui_kit::Window) {
     windows_platform::install_tray_icon(window);
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
+}
+
+pub(crate) fn secure_input_enabled() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { IsSecureEventInputEnabled() != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 pub(crate) fn show_panel_window(window: &gpui_kit::Window) {
     #[cfg(target_os = "macos")]
     {
         use objc2::{class, msg_send, runtime::AnyObject, sel};
-        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSView};
+        use objc2_app_kit::{
+            NSApplicationActivationOptions, NSRunningApplication, NSView, NSWindowStyleMask,
+        };
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
@@ -1464,21 +1483,37 @@ pub(crate) fn show_panel_window(window: &gpui_kit::Window) {
             return;
         };
         objc2::rc::autoreleasepool(|_| {
-            let app: *mut AnyObject =
-                unsafe { msg_send![class!(NSApplication), sharedApplication] };
-            if !app.is_null() {
-                let app = unsafe { &*app };
-                let responds_to_activate: bool =
-                    unsafe { msg_send![app, respondsToSelector: sel!(activate)] };
-                if responds_to_activate {
-                    let _: () = unsafe { msg_send![app, activate] };
+            let secure_input = secure_input_enabled();
+            if !secure_input {
+                let app: *mut AnyObject =
+                    unsafe { msg_send![class!(NSApplication), sharedApplication] };
+                if !app.is_null() {
+                    let app = unsafe { &*app };
+                    let responds_to_activate: bool =
+                        unsafe { msg_send![app, respondsToSelector: sel!(activate)] };
+                    if responds_to_activate {
+                        let _: () = unsafe { msg_send![app, activate] };
+                    }
+                    let _: () = unsafe { msg_send![app, activateIgnoringOtherApps: true] };
                 }
-                let _: () = unsafe { msg_send![app, activateIgnoringOtherApps: true] };
+                let _ = NSRunningApplication::currentApplication()
+                    .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
             }
-            let _ = NSRunningApplication::currentApplication()
-                .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
             let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
             if let Some(native_window) = view.window() {
+                // While another app owns secure keyboard input (for example a terminal
+                // password prompt), macOS may refuse to activate this accessory app. A
+                // non-activating panel can still become key and receive typing without
+                // stealing app activation; restore the normal style afterwards.
+                let mask = native_window.styleMask();
+                let adjusted = if secure_input {
+                    mask | NSWindowStyleMask::NonactivatingPanel
+                } else {
+                    mask & !NSWindowStyleMask::NonactivatingPanel
+                };
+                if adjusted != mask {
+                    native_window.setStyleMask(adjusted);
+                }
                 native_window.orderFrontRegardless();
                 native_window.makeKeyAndOrderFront(None);
                 let _ = native_window.makeFirstResponder(Some(view));
