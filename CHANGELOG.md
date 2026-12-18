@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.36] - 2026-12-18
+
+### 简体中文
+
+- 修复 macOS 下在终端、浏览器、全屏应用与多桌面空间等场景中按快捷键无法弹出面板的问题：启动时保持 `Accessory` 激活策略避免被框架重置为普通应用，将主启动器窗口切换为非激活式浮层面板（`NSPanel` / `WindowKind::PopUp`），并配置浮层层级、`CanJoinAllSpaces | FullScreenAuxiliary`、禁止失活自动隐藏及模态窗口可用性，确保跨空间、全屏及弹窗场景下都能稳定呼出。
+
+### English
+
+- Fixed an issue on macOS where pressing the global shortcut failed to show the launcher over Terminal, browsers, full-screen apps, and other Mission Control spaces: preserved the `Accessory` activation policy at startup, switched the main launcher window to a non-activating floating `NSPanel` (`WindowKind::PopUp`), and configured popup window level, `CanJoinAllSpaces | FullScreenAuxiliary`, `hidesOnDeactivate = false`, and `worksWhenModal = true` for reliable activation everywhere.
+
 ## [0.1.35] - 2026-12-03
 
 ### 简体中文

@@ -346,7 +346,7 @@ fn watch_macos_apps(on_change: impl Fn() + Send + 'static) {
             nevents: c_int,
             timeout: *const TimeSpec,
         ) -> c_int;
-        fn open(path: *const c_char, oflag: c_int) -> c_int;
+        fn open(path: *const c_char, oflag: c_int, ...) -> c_int;
         fn close(fd: c_int) -> c_int;
     }
 
@@ -639,6 +639,43 @@ pub(crate) fn set_window_always_on_top(window: &gpui_kit::Window) {
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let _ = window;
+}
+
+/// Configure the main launcher window as a floating overlay panel that can
+/// appear over full-screen apps, other Mission Control spaces, and modal sheets.
+#[cfg(target_os = "macos")]
+pub fn configure_launcher_panel(window: &gpui_kit::Window) {
+    use objc2::{msg_send, runtime::NSObjectProtocol, sel};
+    use objc2_app_kit::{NSPopUpMenuWindowLevel, NSView, NSWindowCollectionBehavior};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    objc2::rc::autoreleasepool(|_| {
+        // The AppKit handle owns this view for the lifetime of `window`.
+        let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+        let Some(native_window) = view.window() else {
+            return;
+        };
+        native_window.setLevel(NSPopUpMenuWindowLevel);
+        native_window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        native_window.setHidesOnDeactivate(false);
+        if native_window.respondsToSelector(sel!(setFloatingPanel:)) {
+            let _: () = unsafe { msg_send![&*native_window, setFloatingPanel: true] };
+        }
+        if native_window.respondsToSelector(sel!(setWorksWhenModal:)) {
+            let _: () = unsafe { msg_send![&*native_window, setWorksWhenModal: true] };
+        }
+    });
 }
 
 #[cfg(target_os = "macos")]
