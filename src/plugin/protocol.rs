@@ -23,28 +23,17 @@ pub enum CommandAction {
     OpenPlugin(PluginId),
     Path(PathBuf),
     Project(PathBuf),
-    GitWorkspace(PathBuf),
     OpenWith {
         path: PathBuf,
         tool: String,
         project: bool,
     },
     ToggleProject(PathBuf),
-    BrowseGit(GitList),
     ClipboardAction(ClipboardAction),
     RevealPath(PathBuf),
     Url(String),
     CopyText(String),
     Suggestion(Suggestion, u64),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GitList {
-    Changes,
-    Branches,
-    Commits,
-    Worktrees,
-    Stashes,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -87,7 +76,6 @@ pub enum ResultKind {
     File,
     Folder,
     Project,
-    Git,
     Instant,
     Path,
     Plugin,

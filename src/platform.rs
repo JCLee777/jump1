@@ -580,30 +580,6 @@ pub fn hide_window_controls(window: &gpui_kit::Window) {
     }
 }
 
-pub(crate) fn present_window(window: &gpui_kit::Window) {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_app_kit::NSView;
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-        if let Ok(handle) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-        {
-            objc2::rc::autoreleasepool(|_| {
-                let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
-                if let Some(native_window) = view.window() {
-                    if native_window.isMiniaturized() {
-                        native_window.deminiaturize(None);
-                    }
-                    native_window.makeKeyAndOrderFront(None);
-                }
-            });
-            return;
-        }
-    }
-    window.activate_window();
-}
-
 pub(crate) fn set_window_aspect_ratio(window: &gpui_kit::Window, aspect_ratio: f32) {
     if !aspect_ratio.is_finite() || aspect_ratio <= 0. {
         return;
@@ -805,107 +781,6 @@ pub fn plugin_data_dir() -> Option<PathBuf> {
     preferences_path()?
         .parent()
         .map(|path| path.join("plugins"))
-}
-
-pub(crate) fn repository_command(path: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    command
-        .current_dir(path)
-        .args([
-            "--literal-pathspecs",
-            "-c",
-            "core.quotePath=false",
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.untrackedCache=false",
-        ])
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_COMMON_DIR");
-    command
-}
-
-fn local_git(path: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
-    let output = repository_command(path, args).output()?;
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        Err(std::io::ErrorKind::Other.into())
-    }
-}
-
-pub fn git_items(path: &Path, list: crate::plugin::protocol::GitList) -> std::io::Result<Vec<u8>> {
-    use crate::plugin::protocol::GitList::*;
-    if list == Commits
-        && local_git(path, &["rev-parse", "--verify", "HEAD"]).is_err()
-        && local_git(path, &["symbolic-ref", "-q", "HEAD"]).is_ok()
-    {
-        return Ok(vec![]);
-    }
-    let args: &[&str] = match list {
-        Changes => &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-        ],
-        Branches => &[
-            "for-each-ref",
-            "--sort=-committerdate",
-            "--sort=-HEAD",
-            "--format=%(HEAD)%00%(refname:lstrip=2)%00%(objectname:short)%00%(subject)",
-            "refs/heads",
-        ],
-        Commits => &[
-            "log",
-            "-50",
-            "--no-show-signature",
-            "--no-decorate",
-            "--format=%H%x00%as%x00%an%x00%s",
-        ],
-        Worktrees => &["worktree", "list", "--porcelain", "-z"],
-        Stashes => &[
-            "stash",
-            "list",
-            "-50",
-            "--no-show-signature",
-            "--format=%H%x00%as%x00%gd%x00%s",
-        ],
-    };
-    local_git(path, args)
-}
-
-pub fn project_git_status(path: &Path) -> Option<(String, Option<String>)> {
-    if !path.join(".git").exists() {
-        return None;
-    }
-    let git = |args: &[&str]| {
-        local_git(path, args)
-            .ok()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-    };
-    Some((
-        git(&[
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--untracked-files=normal",
-            "--ignore-submodules=all",
-        ])?,
-        git(&["config", "--get", "remote.origin.url"]),
-    ))
 }
 
 pub fn installed_project_tools() -> Vec<String> {

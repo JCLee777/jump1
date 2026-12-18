@@ -191,14 +191,6 @@ impl ClipboardSelectableText {
     }
 }
 
-impl IntoElement for ClipboardSelectableText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for ClipboardSelectableText {
     type RequestLayoutState = TextSelectionHandle;
     type PrepaintState = Hitbox;

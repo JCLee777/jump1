@@ -4,7 +4,6 @@ pub mod api;
 pub mod clipboard;
 pub mod codec;
 pub mod compare;
-pub(crate) mod git;
 pub mod host_view;
 pub mod json;
 pub mod launcher;

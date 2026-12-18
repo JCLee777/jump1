@@ -19,7 +19,6 @@ enum Mode {
     Files,
     Folders,
     Projects,
-    Repositories,
 }
 
 pub struct Request {
@@ -48,19 +47,11 @@ impl Drop for Search {
 
 impl Search {
     pub fn start(&mut self, query: &str, home: PathBuf) -> Option<Request> {
-        let (prefix, term) = query
-            .trim_start()
-            .split_once(char::is_whitespace)
-            .unwrap_or((query.trim(), ""));
-        if !prefix.eq_ignore_ascii_case("git") && !query.trim_start().contains(char::is_whitespace)
-        {
-            return None;
-        }
+        let (prefix, term) = query.trim_start().split_once(char::is_whitespace)?;
         let mode = match prefix.to_ascii_lowercase().as_str() {
             "f" => Mode::Files,
             "d" => Mode::Folders,
             "p" => Mode::Projects,
-            "git" => Mode::Repositories,
             _ => return None,
         };
         let term = term.trim();
@@ -112,7 +103,6 @@ const MARKERS: &[(&str, &str)] = &[
     ("requirements.txt", "Python"),
     ("package.json", "Node.js"),
     ("Package.swift", "Swift"),
-    (".git", "Git"),
 ];
 
 fn excluded(name: &str) -> bool {
@@ -134,7 +124,7 @@ fn excluded(name: &str) -> bool {
 
 impl Request {
     pub fn prioritize(&mut self, projects: &super::projects::Projects) {
-        if matches!(self.mode, Mode::Projects | Mode::Repositories) {
+        if self.mode == Mode::Projects {
             self.preferred = projects
                 .preferred()
                 .filter(|p| !self.scoped || p.starts_with(&self.root))
@@ -190,9 +180,8 @@ impl Request {
                 if kind.is_symlink() {
                     continue;
                 }
-                if (self.mode == Mode::Projects
-                    || (self.mode == Mode::Repositories && name == ".git"))
-                    && (kind.is_file() || name == ".git")
+                if self.mode == Mode::Projects
+                    && kind.is_file()
                     && let Some(i) = MARKERS.iter().position(|(file, _)| *file == name)
                 {
                     marker = Some(marker.map_or(i, |old: usize| old.min(i)));
@@ -235,14 +224,12 @@ impl Request {
                     }),
                     detail: ResultDetail::Literal(path.display().to_string()),
                     kind: match self.mode {
-                        Mode::Projects | Mode::Repositories => ResultKind::Project,
+                        Mode::Projects => ResultKind::Project,
                         Mode::Files => ResultKind::File,
                         Mode::Folders => ResultKind::Folder,
                     },
                     icon_path: None,
-                    action: if self.mode == Mode::Repositories {
-                        CommandAction::GitWorkspace(path)
-                    } else if project.is_some() {
+                    action: if project.is_some() {
                         CommandAction::Project(path)
                     } else {
                         CommandAction::Path(path)
@@ -302,7 +289,6 @@ mod tests {
             chrono::Utc::now().timestamp_nanos_opt().unwrap()
         ));
         let repo = home.join("Dev Folder/Jump1");
-        fs::create_dir_all(repo.join(".git")).unwrap();
         fs::create_dir_all(repo.join("node_modules/demo")).unwrap();
         for path in [
             "Cargo.toml",
@@ -334,12 +320,9 @@ mod tests {
             matches!(&projects.results[0].title, ResultTitle::Instant(title) if title == "Jump1 · Rust")
         );
         assert_eq!(run("p JUMP").results.len(), 1);
-        fs::create_dir_all(home.join("no-git")).unwrap();
-        fs::write(home.join("no-git/Cargo.toml"), []).unwrap();
-        assert_eq!(run("git").results.len(), 1);
-        assert!(
-            matches!(&run("git jump").results[0].action,CommandAction::GitWorkspace(p) if p==&repo)
-        );
+        let mut search = Search::default();
+        assert!(search.start("git", home.clone()).is_none());
+        assert!(search.start("git jump", home.clone()).is_none());
         assert!(run("f ~/missing/demo").partial);
         for i in 0..120 {
             fs::write(repo.join(format!("item-{i}")), []).unwrap();

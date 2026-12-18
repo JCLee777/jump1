@@ -27,21 +27,20 @@ pub fn action_menu(
     scroll: &ScrollHandle,
     rows: Vec<SearchResult>,
     selected: usize,
-    browser: Option<&crate::plugin::git::browser::Browser>,
     i18n: &I18n,
     theme: &AppTheme,
     activate: ActivateHandler,
 ) -> AnyElement {
     let count = rows.len();
     page_root(theme)
-        .child(search_header(input, theme, browser.is_none()))
+        .child(search_header(input, theme))
         .child(divider(theme))
         .child(
             result_list(scroll, theme)
                 .when(count == 0, |list| {
                     list.child(empty_state(
                         Glyph::Search,
-                        i18n.text(browser.map_or(Message::EmptyResults, |b| b.empty())),
+                        i18n.text(Message::EmptyResults),
                         theme,
                     ))
                 })
@@ -50,20 +49,8 @@ pub fn action_menu(
                 })),
         )
         .child(status_bar(
-            browser.map_or_else(
-                || count.to_string(),
-                |b| {
-                    if b.copied {
-                        i18n.text(Message::ClipboardCopied).into()
-                    } else {
-                        format!("{} · {count}", i18n.git_list(b.list))
-                    }
-                },
-            ),
-            kbd_hint(
-                browser.map_or(i18n.text(Message::ActionHint), |b| b.hint(i18n)),
-                theme,
-            ),
+            count.to_string(),
+            kbd_hint(i18n.text(Message::ActionHint), theme),
             theme,
         ))
         .into_any_element()
@@ -106,20 +93,13 @@ pub fn render(
         .enumerate()
         .filter(|(_, result)| result.kind != ResultKind::RecentApplication)
         .map(|(index, mut result)| {
-            if let CommandAction::Project(path) | CommandAction::GitWorkspace(path) = &result.action
-            {
+            if let CommandAction::Project(path) = &result.action {
                 let projects = &launcher.projects;
                 let mut title = i18n.result_title(&result.title);
                 if projects.favorite(path) {
                     title.insert_str(0, "★  ");
                 } else if projects.recent(path) {
                     title.insert_str(0, "◷  ");
-                }
-                if let Some((repo, git)) = &projects.git
-                    && repo == path
-                {
-                    title.push_str("   ·   ");
-                    title.push_str(&i18n.git_summary(git));
                 }
                 result.title = crate::plugin::protocol::ResultTitle::Instant(title);
             }
@@ -146,7 +126,7 @@ pub fn render(
     });
 
     page_root(theme)
-        .child(search_header(input, theme, true))
+        .child(search_header(input, theme))
         .child(divider(theme))
         .child(
             result_list(scroll, theme)
@@ -185,12 +165,12 @@ pub fn render(
         .into_any_element()
 }
 
-fn search_header(input: &Entity<InputState>, theme: &AppTheme, padded: bool) -> impl IntoElement {
+fn search_header(input: &Entity<InputState>, theme: &AppTheme) -> impl IntoElement {
     let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
     div()
         .w_full()
-        .when(padded, |this| this.pt(theme.metrics.header_top))
+        .pt(theme.metrics.header_top)
         .pb(spacing.xs)
         .px(spacing.lg)
         .child(
@@ -406,11 +386,6 @@ fn result_icon(result: &SearchResult, selected: bool, theme: &AppTheme) -> AnyEl
     let fallback_glyph = match result.kind {
         ResultKind::Application | ResultKind::RecentApplication => Glyph::Application,
         ResultKind::Instant => Glyph::Copy,
-        ResultKind::Git => match result.action {
-            CommandAction::RevealPath(_) => Glyph::File,
-            CommandAction::Project(_) => Glyph::Folder,
-            _ => Glyph::Copy,
-        },
         ResultKind::Suggestion => Glyph::Clipboard,
         ResultKind::File => Glyph::File,
         ResultKind::Folder | ResultKind::Project => Glyph::Folder,

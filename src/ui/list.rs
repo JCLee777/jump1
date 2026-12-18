@@ -115,14 +115,6 @@ pub struct EllipsisText {
     text: SharedString,
 }
 
-impl IntoElement for EllipsisText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for EllipsisText {
     type RequestLayoutState = Pixels;
     type PrepaintState = Option<(ShapedLine, Pixels)>;

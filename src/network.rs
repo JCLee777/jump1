@@ -42,8 +42,7 @@ impl HttpClient for GpuiHttpClient {
     fn send(
         &self,
         request: http_client::Request<http_client::AsyncBody>,
-    ) -> BoxFuture<'static, http_client::Result<http_client::Response<http_client::AsyncBody>>>
-    {
+    ) -> BoxFuture<'static, gpui_kit::Result<http_client::Response<http_client::AsyncBody>>> {
         let client = self.client.clone();
         async move {
             let (parts, mut body) = request.into_parts();

@@ -1,4 +1,4 @@
-//! Launcher project preferences, contextual actions and selected repository metadata.
+//! Launcher project preferences and contextual actions.
 use crate::{
     i18n::{I18n, Message},
     platform,
@@ -26,7 +26,6 @@ pub struct Projects {
     prefs: Preferences,
     storage: Option<PluginStorage>,
     tools: Vec<String>,
-    pub git: Option<(PathBuf, GitInfo)>,
 }
 
 impl Projects {
@@ -39,7 +38,6 @@ impl Projects {
             prefs,
             storage: storage.cloned(),
             tools: platform::installed_project_tools(),
-            git: None,
         }
     }
 
@@ -135,17 +133,15 @@ impl Projects {
                 action,
             })
         };
-        let project = matches!(target.action, Project(_) | GitWorkspace(_));
-        let label = if matches!(target.action, GitWorkspace(_)) {
-            i18n.text(Message::GitWorkspace).into()
-        } else if project && self.editor() != "system" {
+        let project = matches!(target.action, Project(_));
+        let label = if project && self.editor() != "system" {
             i18n.open_with(self.editor())
         } else {
             i18n.text(Message::RunDefault).to_owned()
         };
         add(label, target.action.clone());
         match &target.action {
-            GitWorkspace(path) | Project(path) | Path(path) | RevealPath(path) => {
+            Project(path) | Path(path) | RevealPath(path) => {
                 if project {
                     add(
                         i18n.text(if self.favorite(path) {
@@ -156,23 +152,6 @@ impl Projects {
                         .into(),
                         ToggleProject(path.clone()),
                     );
-                    use crate::plugin::protocol::GitList::*;
-                    if matches!(target.action, GitWorkspace(_)) {
-                        let label = if self.editor() == "system" {
-                            i18n.text(Message::FileManager).into()
-                        } else {
-                            i18n.open_with(self.editor())
-                        };
-                        add(label, Project(path.clone()));
-                    } else {
-                        add(
-                            i18n.text(Message::GitWorkspace).into(),
-                            GitWorkspace(path.clone()),
-                        );
-                    }
-                    for list in [Changes, Branches, Commits, Worktrees, Stashes] {
-                        add(i18n.git_list(list).into(), BrowseGit(list));
-                    }
                 }
                 for tool in &self.tools {
                     if project && tool == self.editor() {
@@ -221,17 +200,6 @@ impl Projects {
                         CopyText(name.to_string_lossy().into_owned()),
                     );
                 }
-                if project
-                    && let Some((repo, git)) = &self.git
-                    && repo == path
-                    && let Some(url) = &git.remote
-                {
-                    add(i18n.text(Message::RemoteRepo).into(), Url(url.clone()));
-                    add(
-                        i18n.text(Message::GitCopyRemote).into(),
-                        CopyText(url.clone()),
-                    );
-                }
             }
             Application(app) if app.path.is_absolute() => {
                 add(
@@ -250,101 +218,10 @@ impl Projects {
     }
 }
 
-#[derive(Default, Debug)]
-pub struct GitInfo {
-    pub branch: String,
-    pub ahead: usize,
-    pub behind: usize,
-    pub changed: usize,
-    pub remote: Option<String>,
-}
-
-impl GitInfo {
-    pub fn read(path: &Path) -> Option<Self> {
-        let (status, remote) = platform::project_git_status(path)?;
-        Some(Self::parse(&status, remote.as_deref()))
-    }
-
-    fn parse(status: &str, remote: Option<&str>) -> Self {
-        let mut info = Self::default();
-        let mut oid = "";
-        for line in status.lines() {
-            if let Some(name) = line.strip_prefix("# branch.head ") {
-                info.branch = name.to_owned();
-            } else if let Some(hash) = line.strip_prefix("# branch.oid ") {
-                oid = hash;
-            } else if let Some(counts) = line.strip_prefix("# branch.ab ") {
-                if let Some((a, b)) = counts.split_once(" -") {
-                    info.ahead = a.parse().unwrap_or(0);
-                    info.behind = b.parse().unwrap_or(0);
-                }
-            } else if line.starts_with(['1', '2', 'u', '?']) {
-                info.changed += 1;
-            }
-        }
-        if info.branch == "(detached)" {
-            info.branch = oid.chars().take(8).collect();
-        }
-        info.remote = remote.and_then(remote_url);
-        info
-    }
-}
-
-fn remote_url(remote: &str) -> Option<String> {
-    let raw = remote.trim().trim_end_matches('/').trim_end_matches(".git");
-    let mut url = if let Some(scp) = raw.strip_prefix("git@") {
-        let (host, path) = scp.split_once(':')?;
-        reqwest::Url::parse(&format!("https://{host}/{path}")).ok()?
-    } else {
-        reqwest::Url::parse(raw).ok()?
-    };
-    if !matches!(url.scheme(), "ssh" | "http" | "https") || !url.has_host() {
-        return None;
-    }
-    url.set_username("").ok()?;
-    url.set_password(None).ok()?;
-    url.set_query(None);
-    url.set_fragment(None);
-    if url.scheme() == "ssh" {
-        url.set_port(None).ok()?;
-        return Some(format!("https://{}{}", url.host()?, url.path()));
-    }
-    Some(url.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, process::Command};
-
-    #[test]
-    fn git_status_handles_unicode_detached_and_tracking() {
-        let info = GitInfo::parse(
-            "# branch.head 功能/搜索\n# branch.ab +12 -4\n1 .M filename\n2 R. rename\n? new\nu AA conflict\n",
-            Some("git@example.org:team/demo.git"),
-        );
-        assert_eq!(info.branch, "功能/搜索");
-        assert_eq!((info.ahead, info.behind, info.changed), (12, 4, 4));
-        assert_eq!(
-            info.remote.as_deref(),
-            Some("https://example.org/team/demo")
-        );
-        assert_eq!(
-            GitInfo::parse("# branch.oid abcdef123456\n# branch.head (detached)", None).branch,
-            "abcdef12"
-        );
-        assert_eq!(
-            remote_url("ssh://git@example.org:2222/team/demo.git").unwrap(),
-            "https://example.org/team/demo"
-        );
-        assert_eq!(
-            remote_url("https://user@example.org/team/demo?token=example").unwrap(),
-            "https://example.org/team/demo"
-        );
-        for url in ["file:///tmp/repo", "javascript:noop", "../repo"] {
-            assert!(remote_url(url).is_none());
-        }
-    }
+    use std::fs;
 
     fn temp(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
@@ -354,23 +231,6 @@ mod tests {
         ));
         fs::create_dir_all(&root).unwrap();
         root
-    }
-
-    #[test]
-    fn local_repository_status() {
-        let root = temp("git");
-        assert!(GitInfo::read(&root).is_none());
-        if let Ok(status) = Command::new("git")
-            .args(["init", "-q", "-b", "main"])
-            .current_dir(&root)
-            .status()
-        {
-            assert!(status.success());
-            fs::write(root.join("项目 test.txt"), "test").unwrap();
-            let git = GitInfo::read(&root).unwrap();
-            assert_eq!((git.branch.as_str(), git.changed), ("main", 1));
-        }
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

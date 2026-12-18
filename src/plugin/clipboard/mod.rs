@@ -1127,7 +1127,7 @@ fn detect_text_format(text: &str) -> ClipboardFormat {
         ClipboardFormat::Http
     } else if value.starts_with("#!")
         || [
-            "sudo ", "cd ", "npm ", "cargo ", "git ", "curl ", "brew ", "docker ",
+            "sudo ", "cd ", "npm ", "cargo ", "curl ", "brew ", "docker ",
         ]
         .iter()
         .any(|p| lower.starts_with(p))

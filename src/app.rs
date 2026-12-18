@@ -44,7 +44,6 @@ pub(crate) struct Jump1Shell {
     action_target: Option<MenuTarget>,
     action_scroll: ScrollHandle,
     action_index: usize,
-    git_task: Option<Task<()>>,
     input: Entity<InputState>,
     _input_subscription: Subscription,
     panel_width_input: Entity<InputState>,
@@ -400,8 +399,7 @@ impl Jump1Shell {
                                 shell.plugins.activate(shell.selected)
                             {
                                 let (path, project) = match action {
-                                    CommandAction::Project(path)
-                                    | CommandAction::GitWorkspace(path) => (path, true),
+                                    CommandAction::Project(path) => (path, true),
                                     CommandAction::Path(path) => (path, false),
                                     _ => return false,
                                 };
@@ -537,7 +535,6 @@ impl Jump1Shell {
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.external_open_guard.clear();
-                this.refresh_git(cx);
                 if this.plugins.active() == PluginId::Launcher
                     && this.plugins.launcher().suggest
                     && this
@@ -747,7 +744,6 @@ impl Jump1Shell {
             action_target: None,
             action_scroll: ScrollHandle::new(),
             action_index: 0,
-            git_task: None,
             input,
             _input_subscription: input_subscription,
             panel_width_input,
@@ -844,43 +840,7 @@ impl Jump1Shell {
         true
     }
 
-    fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        self.git_task = None;
-        self.plugins.launcher_mut().projects.git = None;
-        if self.plugins.active() != PluginId::Launcher {
-            return;
-        }
-        let Some(SearchResult {
-            action: CommandAction::Project(path) | CommandAction::GitWorkspace(path),
-            ..
-        }) = self
-            .plugins
-            .launcher()
-            .files
-            .as_ref()
-            .and_then(|f| f.results.get(self.selected))
-        else {
-            return;
-        };
-        let path = path.clone();
-        let executor = cx.background_executor().clone();
-        self.git_task = Some(cx.spawn(async move |this, cx| {
-            executor.timer(Duration::from_millis(140)).await;
-            let result = executor
-                .spawn(async move {
-                    crate::plugin::launcher::projects::GitInfo::read(&path).map(|git| (path, git))
-                })
-                .await;
-            let _ = this.update(cx, |shell, cx| {
-                shell.plugins.launcher_mut().projects.git = result;
-                cx.notify();
-            });
-        }));
-    }
-
     fn start_file_search(&mut self, cx: &mut Context<Self>) {
-        self.git_task = None;
-        self.plugins.launcher_mut().projects.git = None;
         if self.plugins.active() != PluginId::Launcher {
             return;
         }
@@ -906,7 +866,6 @@ impl Jump1Shell {
                         return;
                     }
                     search.finish(&request, results);
-                    shell.refresh_git(cx);
                     cx.notify();
                 }
             });
@@ -952,7 +911,6 @@ impl Jump1Shell {
         }
         self.selected = self.selected.saturating_add_signed(delta).min(count - 1);
         self.scroll_to_result(self.selected);
-        self.refresh_git(cx);
         if self.plugins.active() == PluginId::Clipboard {
             self.plugins.update_clipboard_preview(self.selected);
         }
@@ -1249,34 +1207,6 @@ impl Jump1Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if matches!(
-            action,
-            CommandAction::GitWorkspace(_) | CommandAction::BrowseGit(_)
-        ) {
-            let (path, list) = match action {
-                CommandAction::GitWorkspace(path) => (path, None),
-                CommandAction::BrowseGit(list) => {
-                    let Some(MenuTarget::Launcher(SearchResult {
-                        action: CommandAction::Project(path) | CommandAction::GitWorkspace(path),
-                        ..
-                    })) = &self.action_target
-                    else {
-                        return false;
-                    };
-                    (path.clone(), Some(list))
-                }
-                _ => unreachable!(),
-            };
-            self.close_actions(window, cx);
-            if let Err(error) = crate::plugin::git::open(path, list, self.i18n.clone(), window, cx)
-            {
-                self.status = Some(self.i18n.open_error(&error));
-                cx.notify();
-                return false;
-            }
-            self.hide_panel(window, cx);
-            return true;
-        }
         if let CommandAction::ClipboardAction(op) = action {
             use crate::plugin::protocol::ClipboardAction::*;
             let Some(MenuTarget::Clipboard(index)) = self.action_target else {
@@ -1372,9 +1302,7 @@ impl Jump1Shell {
             return true;
         }
         let result = match &action {
-            CommandAction::GitWorkspace(_)
-            | CommandAction::BrowseGit(_)
-            | CommandAction::ClipboardAction(_)
+            CommandAction::ClipboardAction(_)
             | CommandAction::Project(_)
             | CommandAction::ToggleProject(_) => unreachable!(),
             CommandAction::OpenWith { path, tool, .. } if tool == "system" => {
@@ -1785,7 +1713,6 @@ impl Jump1Shell {
 
     fn hide_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panel_activated_at = None;
-        self.git_task = None;
         self.close_actions(window, cx);
         if self.plugins.active() == PluginId::Clipboard {
             self.plugins.leave_clipboard_page(Some(window), cx);
@@ -1832,7 +1759,6 @@ impl Render for Jump1Shell {
                 &self.action_scroll,
                 self.action_rows(cx),
                 self.action_index,
-                None,
                 &self.i18n,
                 &theme,
                 Rc::new(move |action, window, cx| handler(PluginEvent::Action(action), window, cx)),

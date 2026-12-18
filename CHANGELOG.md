@@ -9,6 +9,18 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.42] - 2026-12-18
+
+### 简体中文
+
+- 移除 Git 工作区、仓库搜索及项目的 Git 状态、分支、提交、工作树、Stash 和远程仓库操作；保留文件、文件夹、项目搜索及项目管理功能。
+- 升级 GPUI Kit 至 `0.12.0`（GPUI 0.3.15 / GPUI Component 0.12.0），并将 Rust 工具链升级至 `1.100.1`，同时适配新版 HTTP 客户端结果类型与统一的 `IntoElement` 实现。
+
+### English
+
+- Removed the Git workspace, repository search, and project Git status, branch, commit, worktree, stash, and remote-repository actions. File, folder, project search, and project management remain.
+- Upgraded GPUI Kit to `0.12.0` (GPUI 0.3.15 / GPUI Component 0.12.0) and the Rust toolchain to `1.100.1`, adapting to the updated HTTP client result type and blanket `IntoElement` implementation.
+
 ## [0.1.41] - 2026-12-18
 
 ### 简体中文
