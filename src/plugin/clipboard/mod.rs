@@ -543,6 +543,50 @@ impl crate::plugin::api::Plugin for ClipboardPlugin {
 }
 
 impl ClipboardPlugin {
+    pub fn menu_actions(
+        &self,
+        index: usize,
+        i18n: &crate::i18n::I18n,
+    ) -> Vec<super::protocol::SearchResult> {
+        use super::{
+            PluginId,
+            protocol::{
+                ClipboardAction::*, CommandAction, ResultDetail, ResultKind, ResultTitle,
+                SearchResult,
+            },
+        };
+        use crate::i18n::Message;
+        let entries = self.current_entries();
+        let Some(entry) = entries.get(index) else {
+            return vec![];
+        };
+        let mut actions = vec![
+            (Message::PasteEntry, Paste),
+            (Message::FavoriteEntry, Favorite),
+            (Message::PreviewEntry, Preview),
+        ];
+        if matches!(entry.content, ClipboardContent::Text(_)) {
+            actions.insert(1, (Message::PlainEntry, Plain));
+            actions.extend([
+                (Message::JsonName, Import(PluginId::Json)),
+                (Message::YamlName, Import(PluginId::Yaml)),
+                (Message::MarkdownName, Import(PluginId::Markdown)),
+                (Message::TranslateName, Import(PluginId::Translate)),
+                (Message::CodecName, Import(PluginId::Codec)),
+            ]);
+        }
+        actions
+            .into_iter()
+            .map(|(label, action)| SearchResult {
+                title: ResultTitle::Menu(i18n.text(label).into()),
+                detail: ResultDetail::Literal(i18n.clipboard_format_label(entry.format).into()),
+                kind: ResultKind::QuickAction,
+                icon_path: None,
+                action: CommandAction::ClipboardAction(action),
+            })
+            .collect()
+    }
+
     pub fn matches_launcher_query(query: &str) -> bool {
         let query = query.trim().to_lowercase();
         query.is_empty()

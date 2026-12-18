@@ -21,7 +21,7 @@ use crate::{
             image_aspect_ratio as clipboard_image_aspect_ratio, view::ClipboardPinnedView,
         },
         host_view,
-        protocol::{CommandAction, HostEffect},
+        protocol::{CommandAction, HostEffect, SearchResult},
         settings::SettingsChange,
         shortcuts::ShortcutBindingEvent,
         system::{SystemChange, ThemeChoice},
@@ -36,6 +36,12 @@ use crate::{
 };
 
 pub(crate) struct Jump1Shell {
+    action_input: Entity<InputState>,
+    _action_subscription: Subscription,
+    action_target: Option<MenuTarget>,
+    action_scroll: ScrollHandle,
+    action_index: usize,
+    git_task: Option<Task<()>>,
     input: Entity<InputState>,
     _input_subscription: Subscription,
     panel_width_input: Entity<InputState>,
@@ -73,6 +79,11 @@ impl Render for MainWindowDragState {
     }
 }
 
+enum MenuTarget {
+    Launcher(SearchResult),
+    Clipboard(usize),
+}
+
 impl Jump1Shell {
     pub(crate) fn new(
         previous_application: Option<platform::ApplicationTarget>,
@@ -86,6 +97,15 @@ impl Jump1Shell {
             InputState::new(window, cx).placeholder(i18n.text(Message::SearchPlaceholder))
         });
         let panel_size = preferences.panel_size;
+        let action_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(i18n.text(Message::SearchActions)));
+        let action_subscription = cx.subscribe(&action_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.action_index = 0;
+                this.action_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+        });
         let panel_width_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(i18n.text(Message::SettingsPanelWidth))
@@ -113,6 +133,7 @@ impl Jump1Shell {
                         this.plugins.shortcuts_mut().set_query(id, query);
                     } else {
                         this.plugins.set_query(query);
+                        this.start_file_search(cx);
                     }
                     this.selected = 0;
                     this.scroll_to_result(0);
@@ -188,6 +209,9 @@ impl Jump1Shell {
         let main_window_handle = window.window_handle();
         let shell = cx.entity().downgrade();
         let key_subscription = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != main_window_handle {
+                return;
+            }
             let handled = shell
                 .update(cx, |shell, cx| {
                     if shell.update_prompt_is_visible() {
@@ -198,6 +222,9 @@ impl Jump1Shell {
                             cx.notify();
                         }
                         return true;
+                    }
+                    if shell.action_target.is_some() {
+                        return shell.handle_action_key(&event.keystroke, window, cx);
                     }
                     if shell.plugins.active() == PluginId::Clipboard
                         && event.keystroke.key.eq_ignore_ascii_case("d")
@@ -282,6 +309,40 @@ impl Jump1Shell {
                     if !input_focus.is_focused(window) && !main_clipboard_preview_is_open {
                         return false;
                     }
+                    if Self::action_key(&event.keystroke)
+                        && matches!(
+                            shell.plugins.active(),
+                            PluginId::Launcher | PluginId::Clipboard
+                        )
+                    {
+                        let target = if shell.plugins.active() == PluginId::Clipboard {
+                            (shell.selected < shell.current_count())
+                                .then_some(MenuTarget::Clipboard(shell.selected))
+                        } else {
+                            shell
+                                .plugins
+                                .results()
+                                .get(shell.selected)
+                                .cloned()
+                                .map(MenuTarget::Launcher)
+                        };
+                        if let Some(target) = target {
+                            shell.action_target = Some(target);
+                            shell.action_index = 0;
+                            shell.action_scroll.scroll_to_item(0);
+                            shell.action_input.update(cx, |input, cx| {
+                                input.set_placeholder(
+                                    shell.i18n.text(Message::SearchActions),
+                                    window,
+                                    cx,
+                                );
+                                input.set_value("", window, cx);
+                            });
+                            window.focus(&shell.action_input.focus_handle(cx), cx);
+                            cx.notify();
+                        }
+                        return true;
+                    }
                     if let Some(id) = shell.recording_shortcut {
                         if event.keystroke.key == "escape" {
                             shell.recording_shortcut = None;
@@ -323,6 +384,46 @@ impl Jump1Shell {
                         return true;
                     }
                     match event.keystroke.key.as_str() {
+                        "enter"
+                            if shell.plugins.active() == PluginId::Launcher
+                                && shell.plugins.launcher().files.is_some()
+                                && (event.keystroke.modifiers.shift
+                                    || event.keystroke.modifiers.alt
+                                    || event.keystroke.modifiers.platform
+                                    || event.keystroke.modifiers.control) =>
+                        {
+                            if let PluginCommand::Action(action) =
+                                shell.plugins.activate(shell.selected)
+                            {
+                                let (path, project) = match action {
+                                    CommandAction::Project(path)
+                                    | CommandAction::GitWorkspace(path) => (path, true),
+                                    CommandAction::Path(path) => (path, false),
+                                    _ => return false,
+                                };
+                                let modifiers = event.keystroke.modifiers;
+                                if modifiers.alt {
+                                    shell.copy_clipboard_text(path.display().to_string(), cx);
+                                } else if modifiers.shift {
+                                    shell.activate_command(
+                                        CommandAction::RevealPath(path),
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    shell.activate_command(
+                                        CommandAction::OpenWith {
+                                            path,
+                                            tool: "VS Code".into(),
+                                            project,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }
+                            true
+                        }
                         "tab" if shell.plugins.active() == PluginId::Clipboard => {
                             let next_filter = match shell.plugins.clipboard().filter_mode() {
                                 ClipboardFilterMode::All => ClipboardFilterMode::Favorites,
@@ -432,6 +533,18 @@ impl Jump1Shell {
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.external_open_guard.clear();
+                this.refresh_git(cx);
+                if this.plugins.active() == PluginId::Launcher
+                    && this.plugins.launcher().suggest
+                    && this
+                        .plugins
+                        .refresh_suggestions(cx.read_from_clipboard().as_ref())
+                    && this.plugins.launcher().query().is_empty()
+                {
+                    this.selected = 0;
+                    this.scroll_to_result(0);
+                    cx.notify();
+                }
             } else if this.external_open_guard.should_preserve_panel() {
                 // A link opened an external app; keep the launcher visible while focus moves.
             } else {
@@ -500,6 +613,7 @@ impl Jump1Shell {
         window.focus(&input.focus_handle(cx), cx);
 
         if let Some(item) = cx.read_from_clipboard() {
+            plugins.refresh_suggestions(Some(&item));
             plugins.capture_clipboard(item);
         }
 
@@ -550,20 +664,33 @@ impl Jump1Shell {
         cx.spawn(async move |this, cx| {
             loop {
                 timer.timer(Duration::from_millis(700)).await;
-                let Ok(()) = this.update(cx, |shell, cx| {
-                    if let Some(target) = platform::frontmost_application() {
-                        shell.previous_application = Some(target);
-                    }
-                    let changed = shell.plugins.should_read_clipboard()
-                        && cx
-                            .read_from_clipboard()
-                            .is_some_and(|item| shell.plugins.capture_clipboard(item));
-                    if changed {
-                        shell.selected = 0;
-                        shell.scroll_to_result(0);
-                        shell.plugins.update_clipboard_preview(0);
-                        cx.notify();
-                    }
+                let Ok(()) = main_window_handle.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |shell, cx| {
+                        if let Some(target) = platform::frontmost_application() {
+                            shell.previous_application = Some(target);
+                        }
+                        if !shell.plugins.should_read_clipboard() {
+                            return;
+                        }
+                        let item = cx.read_from_clipboard();
+                        let suggestions_changed = shell.plugins.refresh_suggestions(item.as_ref());
+                        let changed =
+                            item.is_some_and(|item| shell.plugins.capture_clipboard(item));
+                        if changed && matches!(shell.action_target, Some(MenuTarget::Clipboard(_)))
+                        {
+                            shell.close_actions(window, cx);
+                        }
+                        if (changed && shell.plugins.active() == PluginId::Clipboard)
+                            || (suggestions_changed
+                                && shell.plugins.active() == PluginId::Launcher
+                                && shell.plugins.launcher().query().trim().is_empty())
+                        {
+                            shell.selected = 0;
+                            shell.scroll_to_result(0);
+                            shell.plugins.update_clipboard_preview(0);
+                            cx.notify();
+                        }
+                    });
                 }) else {
                     break;
                 };
@@ -593,6 +720,12 @@ impl Jump1Shell {
         }
 
         Self {
+            action_input,
+            _action_subscription: action_subscription,
+            action_target: None,
+            action_scroll: ScrollHandle::new(),
+            action_index: 0,
+            git_task: None,
             input,
             _input_subscription: input_subscription,
             panel_width_input,
@@ -619,6 +752,143 @@ impl Jump1Shell {
             previous_application,
             external_open_guard,
         }
+    }
+
+    fn action_key(key: &Keystroke) -> bool {
+        key.key.eq_ignore_ascii_case("k")
+            && (key.modifiers.platform || key.modifiers.control)
+            && !key.modifiers.alt
+            && !key.modifiers.shift
+    }
+
+    fn action_rows(&self, cx: &App) -> Vec<SearchResult> {
+        let Some(target) = &self.action_target else {
+            return vec![];
+        };
+        let filter = self.action_input.read(cx).value().trim().to_lowercase();
+        match target {
+            MenuTarget::Launcher(result) => {
+                self.plugins.launcher().projects.actions(result, &self.i18n)
+            }
+            MenuTarget::Clipboard(index) => {
+                self.plugins.clipboard().menu_actions(*index, &self.i18n)
+            }
+        }
+        .into_iter()
+        .filter(|row| {
+            self.i18n
+                .result_title(&row.title)
+                .to_lowercase()
+                .contains(&filter)
+        })
+        .collect()
+    }
+
+    fn close_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.action_target.take().is_some() {
+            window.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
+    fn handle_action_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if Self::action_key(key) || key.key == "escape" {
+            self.close_actions(window, cx);
+            return true;
+        }
+        match key.key.as_str() {
+            "up" | "down" => {
+                let last = self.action_rows(cx).len().saturating_sub(1);
+                self.action_index = self
+                    .action_index
+                    .saturating_add_signed(if key.key == "up" { -1 } else { 1 })
+                    .min(last);
+                self.action_scroll.scroll_to_item(self.action_index);
+                cx.notify();
+            }
+            "enter" => {
+                if let Some(row) = self.action_rows(cx).into_iter().nth(self.action_index) {
+                    self.activate_command(row.action, window, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        self.git_task = None;
+        self.plugins.launcher_mut().projects.git = None;
+        if self.plugins.active() != PluginId::Launcher {
+            return;
+        }
+        let Some(SearchResult {
+            action: CommandAction::Project(path) | CommandAction::GitWorkspace(path),
+            ..
+        }) = self
+            .plugins
+            .launcher()
+            .files
+            .as_ref()
+            .and_then(|f| f.results.get(self.selected))
+        else {
+            return;
+        };
+        let path = path.clone();
+        let executor = cx.background_executor().clone();
+        self.git_task = Some(cx.spawn(async move |this, cx| {
+            executor.timer(Duration::from_millis(140)).await;
+            let result = executor
+                .spawn(async move {
+                    crate::plugin::launcher::projects::GitInfo::read(&path).map(|git| (path, git))
+                })
+                .await;
+            let _ = this.update(cx, |shell, cx| {
+                shell.plugins.launcher_mut().projects.git = result;
+                cx.notify();
+            });
+        }));
+    }
+
+    fn start_file_search(&mut self, cx: &mut Context<Self>) {
+        self.git_task = None;
+        self.plugins.launcher_mut().projects.git = None;
+        if self.plugins.active() != PluginId::Launcher {
+            return;
+        }
+        let Some(request) = self.plugins.launcher_mut().begin_search() else {
+            return;
+        };
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            executor.timer(Duration::from_millis(160)).await;
+            if request.cancelled() {
+                return;
+            }
+            let (request, results) = executor
+                .spawn(async move {
+                    let results = request.run();
+                    (request, results)
+                })
+                .await;
+            let Some(results) = results else { return };
+            let _ = this.update(cx, |shell, cx| {
+                if let Some(search) = &mut shell.plugins.launcher_mut().files {
+                    if request.cancelled() {
+                        return;
+                    }
+                    search.finish(&request, results);
+                    shell.refresh_git(cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn current_count(&self) -> usize {
@@ -659,6 +929,7 @@ impl Jump1Shell {
         }
         self.selected = self.selected.saturating_add_signed(delta).min(count - 1);
         self.scroll_to_result(self.selected);
+        self.refresh_git(cx);
         if self.plugins.active() == PluginId::Clipboard {
             self.plugins.update_clipboard_preview(self.selected);
         }
@@ -955,6 +1226,118 @@ impl Jump1Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if matches!(
+            action,
+            CommandAction::GitWorkspace(_) | CommandAction::BrowseGit(_)
+        ) {
+            let (path, list) = match action {
+                CommandAction::GitWorkspace(path) => (path, None),
+                CommandAction::BrowseGit(list) => {
+                    let Some(MenuTarget::Launcher(SearchResult {
+                        action: CommandAction::Project(path) | CommandAction::GitWorkspace(path),
+                        ..
+                    })) = &self.action_target
+                    else {
+                        return false;
+                    };
+                    (path.clone(), Some(list))
+                }
+                _ => unreachable!(),
+            };
+            self.close_actions(window, cx);
+            if let Err(error) = crate::plugin::git::open(path, list, self.i18n.clone(), window, cx)
+            {
+                self.status = Some(self.i18n.open_error(&error));
+                cx.notify();
+                return false;
+            }
+            self.hide_panel(window, cx);
+            return true;
+        }
+        if let CommandAction::ClipboardAction(op) = action {
+            use crate::plugin::protocol::ClipboardAction::*;
+            let Some(MenuTarget::Clipboard(index)) = self.action_target else {
+                return false;
+            };
+            self.close_actions(window, cx);
+            match op {
+                Paste | Plain => {
+                    if let PluginCommand::PasteClipboard(mut item) = self.plugins.activate(index) {
+                        if op == Plain {
+                            item.native = None;
+                        }
+                        self.paste_clipboard_item(item, window, cx);
+                    }
+                }
+                Favorite => self.handle_plugin_event(
+                    PluginEvent::ToggleClipboardFavorite(index),
+                    window,
+                    cx,
+                ),
+                Preview => {
+                    self.handle_plugin_event(PluginEvent::ToggleClipboardPreview, window, cx)
+                }
+                Import(plugin) => {
+                    let text = self
+                        .plugins
+                        .clipboard()
+                        .current_entries()
+                        .get(index)
+                        .map(|entry| entry.content.searchable_text());
+                    if let Some(text) = text {
+                        self.handle_plugin_event(
+                            PluginEvent::OpenInPlugin { plugin, text },
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            }
+            return true;
+        }
+        self.close_actions(window, cx);
+        if let CommandAction::ToggleProject(path) = action {
+            let saved = self.plugins.launcher_mut().projects.toggle(path);
+            self.status = (!saved).then(|| self.i18n.text(Message::SaveProjectError).into());
+            cx.notify();
+            return saved;
+        }
+        if let CommandAction::Project(path) = action {
+            let tool = self.plugins.launcher().projects.editor().to_owned();
+            return self.activate_command(
+                CommandAction::OpenWith {
+                    path,
+                    tool,
+                    project: true,
+                },
+                window,
+                cx,
+            );
+        }
+        if let CommandAction::Suggestion(kind, revision) = action {
+            let item = cx.read_from_clipboard();
+            self.plugins.refresh_suggestions(item.as_ref());
+            let Some(resolved) = self.plugins.launcher().suggestions.resolve(kind, revision) else {
+                self.status = Some(self.i18n.text(Message::SuggestionUnavailable).into());
+                self.selected = 0;
+                cx.notify();
+                return false;
+            };
+            if let CommandAction::OpenPlugin(plugin) = resolved {
+                self.plugins.open(plugin, Some(window), cx);
+                let text = item.and_then(|item| item.text());
+                if plugin == PluginId::Markdown
+                    && let Some(text) = text
+                {
+                    self.plugins.import_clipboard(plugin, text, window, cx);
+                } else {
+                    self.plugins.prepare_open(plugin, text, window, cx);
+                }
+                self.reset_input(self.plugins.input_placeholder(&self.i18n), window, cx);
+                return true;
+            }
+            return self.activate_command(resolved, window, cx);
+        }
         if let CommandAction::OpenPlugin(plugin) = &action {
             self.plugins.record_launcher_entry_usage(&action);
             self.show_plugin(*plugin, window, cx);
@@ -966,27 +1349,48 @@ impl Jump1Shell {
             return true;
         }
         let result = match &action {
+            CommandAction::GitWorkspace(_)
+            | CommandAction::BrowseGit(_)
+            | CommandAction::ClipboardAction(_)
+            | CommandAction::Project(_)
+            | CommandAction::ToggleProject(_) => unreachable!(),
+            CommandAction::OpenWith { path, tool, .. } if tool == "system" => {
+                platform::open_path(path)
+            }
+            CommandAction::OpenWith { path, tool, .. } => platform::open_project_tool(path, tool)
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        self.i18n.text(Message::EditorMissing).into()
+                    } else {
+                        error.to_string()
+                    }
+                }),
             CommandAction::Application(app) => platform::launch_app(app),
             CommandAction::Path(path) => platform::open_path(path),
             CommandAction::RevealPath(path) => platform::reveal_in_file_manager(path),
             CommandAction::Url(url) => platform::open_url(url),
-            CommandAction::OpenPlugin(_) | CommandAction::CopyText(_) => unreachable!(),
+            CommandAction::Suggestion(..)
+            | CommandAction::OpenPlugin(_)
+            | CommandAction::CopyText(_) => unreachable!(),
         };
         let succeeded = result.is_ok();
         if succeeded {
             match &action {
                 CommandAction::Application(app) => self.plugins.record_application_usage(app),
                 CommandAction::Path(_) => self.plugins.record_launcher_entry_usage(&action),
-                CommandAction::RevealPath(_)
-                | CommandAction::OpenPlugin(_)
-                | CommandAction::Url(_)
-                | CommandAction::CopyText(_) => {}
+                CommandAction::OpenWith {
+                    path,
+                    project: true,
+                    ..
+                } => self.plugins.launcher_mut().projects.record(path),
+                _ => {}
             }
         }
         self.status = Some(match result {
             Ok(()) => self.i18n.text(Message::OpenSuccess).into(),
             Err(error) => self.i18n.open_error(&error),
         });
+        cx.notify();
         succeeded
     }
 
@@ -1051,9 +1455,11 @@ impl Jump1Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_actions(window, cx);
         self.plugins.open(PluginId::Launcher, Some(window), cx);
         self.plugins.clear_queries();
         self.plugins.set_query(query.clone());
+        self.start_file_search(cx);
         self.selected = 0;
         self.status = None;
         self.input.update(cx, |input, cx| {
@@ -1149,7 +1555,11 @@ impl Jump1Shell {
         self.recording_shortcut = None;
         self.editing_shortcut_query = None;
         self.plugins.open(plugin, Some(window), cx);
-        let clipboard_text = cx.read_from_clipboard().and_then(|item| item.text());
+        let item = cx.read_from_clipboard();
+        if plugin == PluginId::Launcher {
+            self.plugins.refresh_suggestions(item.as_ref());
+        }
+        let clipboard_text = item.and_then(|item| item.text());
         self.plugins
             .prepare_open(plugin, clipboard_text, window, cx);
         self.reset_input(self.plugins.input_placeholder(&self.i18n), window, cx);
@@ -1313,10 +1723,12 @@ impl Jump1Shell {
     }
 
     fn hide_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.git_task = None;
+        self.close_actions(window, cx);
         if self.plugins.active() == PluginId::Clipboard {
             self.plugins.leave_clipboard_page(Some(window), cx);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         cx.hide();
         platform::hide_panel_window(window);
     }
@@ -1351,28 +1763,42 @@ impl Render for Jump1Shell {
                 shell.handle_plugin_event(event, window, cx);
             });
         });
-        let content = host_view::render(
-            window,
-            cx,
-            host_view::HostRenderContext {
-                plugins: &self.plugins,
-                input: &self.input,
-                panel_width_input: &self.panel_width_input,
-                panel_height_input: &self.panel_height_input,
-                scroll: &self.results_scroll,
-                clipboard_scroll: &self.clipboard_results_scroll,
-                clipboard_preview_image,
-                selected: self.selected,
-                status: self.status.clone(),
-                i18n: &self.i18n,
-                theme: &theme,
-                on_event: on_event.clone(),
-                recording_shortcut: self.recording_shortcut,
-                editing_shortcut_query: self.editing_shortcut_query,
-                shortcut_conflicts: self.shortcut_conflicts.clone(),
-                update_status: &self.update_status,
-            },
-        );
+        let content = if self.action_target.is_some() {
+            let handler = on_event.clone();
+            crate::plugin::launcher::view::action_menu(
+                &self.action_input,
+                &self.action_scroll,
+                self.action_rows(cx),
+                self.action_index,
+                None,
+                &self.i18n,
+                &theme,
+                Rc::new(move |action, window, cx| handler(PluginEvent::Action(action), window, cx)),
+            )
+        } else {
+            host_view::render(
+                window,
+                cx,
+                host_view::HostRenderContext {
+                    plugins: &self.plugins,
+                    input: &self.input,
+                    panel_width_input: &self.panel_width_input,
+                    panel_height_input: &self.panel_height_input,
+                    scroll: &self.results_scroll,
+                    clipboard_scroll: &self.clipboard_results_scroll,
+                    clipboard_preview_image,
+                    selected: self.selected,
+                    status: self.status.clone(),
+                    i18n: &self.i18n,
+                    theme: &theme,
+                    on_event: on_event.clone(),
+                    recording_shortcut: self.recording_shortcut,
+                    editing_shortcut_query: self.editing_shortcut_query,
+                    shortcut_conflicts: self.shortcut_conflicts.clone(),
+                    update_status: &self.update_status,
+                },
+            )
+        };
         let update_prompt = match &self.update_status {
             UpdateStatus::Downloaded {
                 releases,

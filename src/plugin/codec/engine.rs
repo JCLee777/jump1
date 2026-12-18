@@ -320,8 +320,10 @@ pub fn decode_jwt(input: &str) -> Result<DecodedJwt, CodecError> {
 }
 
 fn strip_bearer_prefix(input: &str) -> &str {
-    if input.len() >= 7 && input[..7].eq_ignore_ascii_case("bearer ") {
-        input[7..].trim()
+    if let Some((prefix, token)) = input.split_once(' ')
+        && prefix.eq_ignore_ascii_case("bearer")
+    {
+        token.trim()
     } else {
         input
     }

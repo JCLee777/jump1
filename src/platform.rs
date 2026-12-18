@@ -580,6 +580,30 @@ pub fn hide_window_controls(window: &gpui_kit::Window) {
     }
 }
 
+pub(crate) fn present_window(window: &gpui_kit::Window) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSView;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+        {
+            objc2::rc::autoreleasepool(|_| {
+                let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
+                if let Some(native_window) = view.window() {
+                    if native_window.isMiniaturized() {
+                        native_window.deminiaturize(None);
+                    }
+                    native_window.makeKeyAndOrderFront(None);
+                }
+            });
+            return;
+        }
+    }
+    window.activate_window();
+}
+
 pub(crate) fn set_window_aspect_ratio(window: &gpui_kit::Window, aspect_ratio: f32) {
     if !aspect_ratio.is_finite() || aspect_ratio <= 0. {
         return;
@@ -781,6 +805,241 @@ pub fn plugin_data_dir() -> Option<PathBuf> {
     preferences_path()?
         .parent()
         .map(|path| path.join("plugins"))
+}
+
+pub(crate) fn repository_command(path: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    command
+        .current_dir(path)
+        .args([
+            "--literal-pathspecs",
+            "-c",
+            "core.quotePath=false",
+            "--no-optional-locks",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.untrackedCache=false",
+        ])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env_remove("GIT_COMMON_DIR");
+    command
+}
+
+fn local_git(path: &Path, args: &[&str]) -> std::io::Result<Vec<u8>> {
+    let output = repository_command(path, args).output()?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(std::io::ErrorKind::Other.into())
+    }
+}
+
+pub fn git_items(path: &Path, list: crate::plugin::protocol::GitList) -> std::io::Result<Vec<u8>> {
+    use crate::plugin::protocol::GitList::*;
+    if list == Commits
+        && local_git(path, &["rev-parse", "--verify", "HEAD"]).is_err()
+        && local_git(path, &["symbolic-ref", "-q", "HEAD"]).is_ok()
+    {
+        return Ok(vec![]);
+    }
+    let args: &[&str] = match list {
+        Changes => &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+        ],
+        Branches => &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--sort=-HEAD",
+            "--format=%(HEAD)%00%(refname:lstrip=2)%00%(objectname:short)%00%(subject)",
+            "refs/heads",
+        ],
+        Commits => &[
+            "log",
+            "-50",
+            "--no-show-signature",
+            "--no-decorate",
+            "--format=%H%x00%as%x00%an%x00%s",
+        ],
+        Worktrees => &["worktree", "list", "--porcelain", "-z"],
+        Stashes => &[
+            "stash",
+            "list",
+            "-50",
+            "--no-show-signature",
+            "--format=%H%x00%as%x00%gd%x00%s",
+        ],
+    };
+    local_git(path, args)
+}
+
+pub fn project_git_status(path: &Path) -> Option<(String, Option<String>)> {
+    if !path.join(".git").exists() {
+        return None;
+    }
+    let git = |args: &[&str]| {
+        local_git(path, args)
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    };
+    Some((
+        git(&[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=normal",
+            "--ignore-submodules=all",
+        ])?,
+        git(&["config", "--get", "remote.origin.url"]),
+    ))
+}
+
+pub fn installed_project_tools() -> Vec<String> {
+    [
+        "Zed",
+        "VS Code",
+        "Cursor",
+        "IntelliJ IDEA",
+        "RustRover",
+        "WebStorm",
+        "PyCharm",
+        "GoLand",
+        "Android Studio",
+        "OpenCode",
+    ]
+    .into_iter()
+    .filter(|name| project_tool(name).is_some())
+    .map(String::from)
+    .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn project_tool(name: &str) -> Option<PathBuf> {
+    let name = if name == "VS Code" {
+        "Visual Studio Code"
+    } else {
+        name
+    };
+    let bundle = format!("{name}.app");
+    [
+        Some(PathBuf::from("/Applications")),
+        home_dir().map(|home| home.join("Applications")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&bundle))
+    .find(|p| p.is_dir())
+}
+
+#[cfg(target_os = "windows")]
+fn project_tool(name: &str) -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let roots = [
+        std::env::var_os("ProgramFiles").map(PathBuf::from),
+        local.as_ref().map(|p| p.join("Programs")),
+        local,
+    ];
+    for root in roots.into_iter().flatten() {
+        let relative = match name {
+            "Zed" => "Zed/Zed.exe",
+            "VS Code" => "Microsoft VS Code/Code.exe",
+            "Cursor" => "cursor/Cursor.exe",
+            "Android Studio" => "Android/Android Studio/bin/studio64.exe",
+            "OpenCode" => continue,
+            _ => {
+                let exe = match name {
+                    "IntelliJ IDEA" => "idea64.exe",
+                    "WebStorm" => "webstorm64.exe",
+                    "RustRover" => "rustrover64.exe",
+                    "PyCharm" => "pycharm64.exe",
+                    "GoLand" => "goland64.exe",
+                    _ => return None,
+                };
+                if let Ok(entries) = fs::read_dir(root.join("JetBrains"))
+                    && let Some(path) = entries
+                        .flatten()
+                        .map(|e| e.path().join("bin").join(exe))
+                        .filter(|p| p.is_file())
+                        .max()
+                {
+                    return Some(path);
+                }
+                continue;
+            }
+        };
+        let path = root.join(relative);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn project_tool(_: &str) -> Option<PathBuf> {
+    None
+}
+
+pub fn open_project_tool(path: &Path, tool: &str) -> std::io::Result<()> {
+    let folder = if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    let mut command = if tool == "terminal" {
+        #[cfg(target_os = "macos")]
+        let mut cmd = Command::new("/usr/bin/open");
+        #[cfg(target_os = "macos")]
+        cmd.args(["-a", "Terminal"]).arg(folder);
+        #[cfg(target_os = "windows")]
+        let mut cmd = Command::new("cmd.exe");
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.arg("/d").current_dir(folder).creation_flags(0x10);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let mut cmd = Command::new("x-terminal-emulator");
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        cmd.current_dir(folder);
+        cmd
+    } else {
+        let app = project_tool(tool).ok_or(std::io::ErrorKind::NotFound)?;
+        #[cfg(target_os = "macos")]
+        {
+            let mut cmd = Command::new("/usr/bin/open");
+            if tool == "OpenCode" {
+                cmd.args(["-n", "-a"])
+                    .arg(app)
+                    .args(["--args", "--directory"])
+                    .arg(folder);
+            } else {
+                cmd.arg("-a").arg(app).arg(path);
+            }
+            cmd
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut cmd = Command::new(app);
+            cmd.arg(path);
+            cmd
+        }
+    };
+    command.spawn().map(|_| ())
 }
 
 pub fn open_path(path: &Path) -> Result<(), String> {

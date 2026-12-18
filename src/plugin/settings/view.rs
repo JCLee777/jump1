@@ -1032,6 +1032,7 @@ fn plugin_setting_row(
     let is_visible = setting.selected == "show";
 
     card(theme)
+        .when(key == "project_editor", |row| row.flex_col())
         .min_h(theme.metrics.setting_row_height)
         .px(spacing.md)
         .py(spacing.sm)
@@ -1084,8 +1085,9 @@ fn plugin_setting_row(
                 })
                 .when(!visibility_setting, |this| {
                     this.child(
-                        segmented_group(theme).children(setting.options.into_iter().map(
-                            |(value, label)| {
+                        segmented_group(theme)
+                            .when(key == "project_editor", |group| group.flex_wrap().w_full())
+                            .children(setting.options.into_iter().map(|(value, label)| {
                                 let active = value == setting.selected;
                                 let callback = on_change.clone();
                                 segmented_item(
@@ -1105,8 +1107,7 @@ fn plugin_setting_row(
                                         )
                                     },
                                 )
-                            },
-                        )),
+                            })),
                     )
                 }),
         )

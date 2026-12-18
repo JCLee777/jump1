@@ -223,6 +223,14 @@ pub fn window_min_size() -> Size<Pixels> {
     size(px(MIN_PANEL_WIDTH as f32), px(MIN_PANEL_HEIGHT as f32))
 }
 
+pub fn git_window_size(available: Size<Pixels>) -> Size<Pixels> {
+    let min = window_min_size();
+    size(
+        (available.width * 0.85).clamp(min.width, px(1280.)),
+        (available.height * 0.85).clamp(min.height, px(880.)),
+    )
+}
+
 pub(crate) fn fit_window_size_to_aspect_ratio(
     max_size: Size<Pixels>,
     aspect_ratio: f32,

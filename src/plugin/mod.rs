@@ -4,6 +4,7 @@ pub mod api;
 pub mod clipboard;
 pub mod codec;
 pub mod compare;
+pub(crate) mod git;
 pub mod host_view;
 pub mod json;
 pub mod launcher;
@@ -383,6 +384,18 @@ impl PluginManager {
         &self.launcher
     }
 
+    pub fn launcher_mut(&mut self) -> &mut LauncherPlugin {
+        &mut self.launcher
+    }
+
+    pub fn refresh_suggestions(&mut self, item: Option<&ClipboardItem>) -> bool {
+        self.launcher.suggest
+            && self
+                .launcher
+                .suggestions
+                .update(item.filter(|_| !crate::platform::native_clipboard_is_concealed()))
+    }
+
     pub fn web_search_settings(
         &self,
     ) -> Option<&Entity<launcher::web_search::WebSearchSettingsPanel>> {
@@ -500,6 +513,9 @@ impl PluginManager {
 
     pub fn results(&self) -> Vec<SearchResult> {
         let mut results = self.launcher.results();
+        if self.launcher.files.is_some() {
+            return results;
+        }
         let mut plugin_results = Vec::new();
         let keep_plugin_searchable = !self.launcher.query().trim().is_empty();
         if self.registry.contains(PluginId::Clipboard)

@@ -10,6 +10,11 @@ pub struct PluginStorage {
 }
 
 impl PluginStorage {
+    #[cfg(test)]
+    pub(crate) fn for_test(root: PathBuf) -> Self {
+        Self { root }
+    }
+
     pub fn for_plugin(plugin: PluginId) -> Option<Self> {
         Some(Self {
             root: crate::platform::plugin_data_dir()?.join(plugin.slug()),

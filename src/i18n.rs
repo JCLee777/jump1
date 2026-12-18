@@ -2,7 +2,7 @@
 
 use crate::plugin::{
     clipboard::ClipboardFormat,
-    protocol::{ResultDetail, ResultKind, ResultTitle},
+    protocol::{ResultDetail, ResultKind, ResultTitle, Suggestion},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,15 +45,197 @@ impl I18n {
         self.locale
     }
 
+    pub fn open_with(&self, tool: &str) -> String {
+        match self.locale {
+            Locale::ZhCn => format!("使用 {tool} 打开"),
+            Locale::EnUs => format!("Open with {tool}"),
+        }
+    }
+
+    pub fn git_summary(&self, git: &crate::plugin::launcher::projects::GitInfo) -> String {
+        let state = match (self.locale, git.changed) {
+            (Locale::ZhCn, 0) => "工作区干净".into(),
+            (Locale::EnUs, 0) => "Clean".into(),
+            (Locale::ZhCn, n) => format!("{n} 项变更"),
+            (Locale::EnUs, n) => format!("{n} changes"),
+        };
+        format!(
+            "⎇ {}  ↑{} ↓{}  ·  {state}",
+            git.branch, git.ahead, git.behind
+        )
+    }
+
+    pub fn git_list(&self, list: crate::plugin::protocol::GitList) -> &'static str {
+        use crate::plugin::protocol::GitList::*;
+        match (self.locale, list) {
+            (Locale::ZhCn, Changes) => "Git 工作区变更",
+            (Locale::ZhCn, Branches) => "Git 本地分支",
+            (Locale::ZhCn, Commits) => "Git 最近提交",
+            (Locale::ZhCn, Worktrees) => "Git 工作树 · Worktrees",
+            (Locale::ZhCn, Stashes) => "Git 储藏 · Stash",
+            (Locale::EnUs, Changes) => "Git changes",
+            (Locale::EnUs, Branches) => "Git local branches",
+            (Locale::EnUs, Commits) => "Git recent commits",
+            (Locale::EnUs, Worktrees) => "Git worktrees",
+            (Locale::EnUs, Stashes) => "Git stashes",
+        }
+    }
+
+    pub fn git_list_short(&self, list: crate::plugin::protocol::GitList) -> &'static str {
+        use crate::plugin::protocol::GitList::*;
+        match (self.locale, list) {
+            (Locale::ZhCn, Changes) => "变更",
+            (Locale::ZhCn, Branches) => "分支",
+            (Locale::ZhCn, Commits) => "提交",
+            (Locale::ZhCn, Worktrees) => "工作树",
+            (Locale::ZhCn, Stashes) => "Stash",
+            (Locale::EnUs, Changes) => "Changes",
+            (Locale::EnUs, Branches) => "Branches",
+            (Locale::EnUs, Commits) => "Commits",
+            (Locale::EnUs, Worktrees) => "Worktrees",
+            (Locale::EnUs, Stashes) => "Stashes",
+        }
+    }
+
     pub fn text(&self, message: Message) -> &'static str {
         match (self.locale, message) {
+            (Locale::ZhCn, Message::GitOlder) => "加载更早的提交",
+            (Locale::EnUs, Message::GitOlder) => "Load older commits",
+            (Locale::ZhCn, Message::GitWorkspace) => "Git 工作区与提交",
+            (Locale::EnUs, Message::GitWorkspace) => "Git workspace and commits",
+            (Locale::ZhCn, Message::GitInvalidName) => "无法解析文件名，已停止操作",
+            (Locale::EnUs, Message::GitInvalidName) => "Unsupported filename encoding",
+            (Locale::ZhCn, Message::GitNeedMessage) => "填写本地提交说明…",
+            (Locale::EnUs, Message::GitNeedMessage) => "Enter a local commit message…",
+            (Locale::ZhCn, Message::GitBlocked) => {
+                "只读 · 请先处理冲突、进行中的 Git 操作或分离的 HEAD"
+            }
+            (Locale::EnUs, Message::GitBlocked) => {
+                "Read only · Resolve conflicts, unfinished operations or detached HEAD first"
+            }
+            (Locale::ZhCn, Message::GitStale) => "仓库已变化，请刷新后重新审核",
+            (Locale::EnUs, Message::GitStale) => "Repository changed. Refresh and review again.",
+            (Locale::ZhCn, Message::GitNeedStage) => "没有可提交的暂存内容",
+            (Locale::EnUs, Message::GitNeedStage) => "Nothing staged for commit",
+            (Locale::ZhCn, Message::GitFilter) => "筛选文件或提交…",
+            (Locale::EnUs, Message::GitFilter) => "Filter files or commits…",
+            (Locale::ZhCn, Message::GitCommitted) => "已提交到本地",
+            (Locale::EnUs, Message::GitCommitted) => "Committed locally",
+            (Locale::ZhCn, Message::GitConfirmTitle) => "确认提交到本地分支",
+            (Locale::EnUs, Message::GitConfirmTitle) => "Review local commit on",
+            (Locale::ZhCn, Message::GitAllStaged) => {
+                "将提交以下全部暂存文件，包括在其他工具中暂存的改动。Git 钩子会照常运行。"
+            }
+            (Locale::EnUs, Message::GitAllStaged) => {
+                "All staged files below will be committed, including changes staged elsewhere. Git hooks run normally."
+            }
+            (Locale::ZhCn, Message::GitCancel) => "返回修改",
+            (Locale::EnUs, Message::GitCancel) => "Back to editing",
+            (Locale::ZhCn, Message::GitConfirm) => "确认本地提交",
+            (Locale::EnUs, Message::GitConfirm) => "Confirm local commit",
+            (Locale::ZhCn, Message::GitDiscardPrompt) => {
+                "关闭窗口会丢失提交说明。已暂存的文件将保留。"
+            }
+            (Locale::EnUs, Message::GitDiscardPrompt) => {
+                "Closing discards the commit message. Staged files will be kept."
+            }
+            (Locale::ZhCn, Message::GitDiscard) => "放弃说明并关闭",
+            (Locale::EnUs, Message::GitDiscard) => "Discard message and close",
+            (Locale::ZhCn, Message::GitFiles) => "变更",
+            (Locale::EnUs, Message::GitFiles) => "Changes",
+            (Locale::ZhCn, Message::GitHistory) => "提交历史",
+            (Locale::EnUs, Message::GitHistory) => "History",
+            (Locale::ZhCn, Message::GitRefresh) => "刷新",
+            (Locale::EnUs, Message::GitRefresh) => "Refresh",
+            (Locale::ZhCn, Message::GitStaged) => "已暂存",
+            (Locale::EnUs, Message::GitStaged) => "Staged",
+            (Locale::ZhCn, Message::GitUnstaged) => "未暂存",
+            (Locale::EnUs, Message::GitUnstaged) => "Unstaged",
+            (Locale::ZhCn, Message::GitStage) => "暂存此文件",
+            (Locale::EnUs, Message::GitStage) => "Stage file",
+            (Locale::ZhCn, Message::GitUnstage) => "取消暂存",
+            (Locale::EnUs, Message::GitUnstage) => "Unstage",
+            (Locale::ZhCn, Message::GitReview) => "审核提交",
+            (Locale::EnUs, Message::GitReview) => "Review commit",
+            (Locale::ZhCn, Message::GitCopyHash) => "复制哈希",
+            (Locale::EnUs, Message::GitCopyHash) => "Copy hash",
+            (Locale::ZhCn, Message::GitTruncated) => "预览已截断，请在编辑器中查看完整差异",
+            (Locale::EnUs, Message::GitTruncated) => {
+                "Preview truncated. Open your editor for the full diff."
+            }
+            (Locale::ZhCn, Message::GitCopyRemote) => "Git 复制远程仓库网页地址",
+            (Locale::EnUs, Message::GitCopyRemote) => "Git copy repository web URL",
+            (Locale::ZhCn, Message::GitLoading) => "正在读取本地 Git 仓库…",
+            (Locale::EnUs, Message::GitLoading) => "Reading local Git repository…",
+            (Locale::ZhCn, Message::GitFailed) => "无法读取 Git 数据，请检查仓库状态或 Git 版本",
+            (Locale::EnUs, Message::GitFailed) => {
+                "Cannot load Git data. Check repository status or Git version."
+            }
+            (Locale::ZhCn, Message::GitMissing) => "找不到 Git 或项目目录",
+            (Locale::EnUs, Message::GitMissing) => "Git or project directory not found",
+            (Locale::ZhCn, Message::GitNotRepo) => "此项目目录没有 Git 仓库",
+            (Locale::EnUs, Message::GitNotRepo) => "No Git repository in this project directory",
+            (Locale::ZhCn, Message::GitClean) => "工作区干净",
+            (Locale::EnUs, Message::GitClean) => "Working tree clean",
+            (Locale::ZhCn, Message::GitNoStash) => "暂无储藏记录",
+            (Locale::EnUs, Message::GitNoStash) => "No stashes",
+            (Locale::ZhCn, Message::GitEmpty) => "暂无记录",
+            (Locale::EnUs, Message::GitEmpty) => "No entries yet",
+            (Locale::ZhCn, Message::GitBranchHint) => "↵ 复制分支名 · Esc 返回",
+            (Locale::EnUs, Message::GitBranchHint) => "↵ Copy branch name · Esc Back",
+            (Locale::ZhCn, Message::GitHashHint) => "↵ 复制完整哈希 · Esc 返回",
+            (Locale::EnUs, Message::GitHashHint) => "↵ Copy full hash · Esc Back",
+            (Locale::ZhCn, Message::GitChangesHint) => "左列暂存 · 右列未暂存 · ↵ 定位 · Esc 返回",
+            (Locale::EnUs, Message::GitChangesHint) => "Index / Worktree · ↵ Reveal · Esc Back",
+            (Locale::ZhCn, Message::GitWorktreeHint) => "↵ 打开工作树 · Esc 返回",
+            (Locale::EnUs, Message::GitWorktreeHint) => "↵ Open worktree · Esc Back",
+            (Locale::ZhCn, Message::PasteEntry) => "粘贴",
+            (Locale::EnUs, Message::PasteEntry) => "Paste",
+            (Locale::ZhCn, Message::PlainEntry) => "粘贴为纯文本",
+            (Locale::EnUs, Message::PlainEntry) => "Paste as plain text",
+            (Locale::ZhCn, Message::FavoriteEntry) => "收藏或取消收藏",
+            (Locale::EnUs, Message::FavoriteEntry) => "Toggle favorite",
+            (Locale::ZhCn, Message::PreviewEntry) => "显示或关闭预览",
+            (Locale::EnUs, Message::PreviewEntry) => "Toggle preview",
+            (Locale::ZhCn, Message::ProjectEditor) => "默认项目打开方式",
+            (Locale::EnUs, Message::ProjectEditor) => "Default project editor",
+            (Locale::ZhCn, Message::ProjectEditorHelp) => {
+                "选中项目按回车打开，按 ⌘K 或 Ctrl+K 查看其他操作。"
+            }
+            (Locale::EnUs, Message::ProjectEditorHelp) => {
+                "Enter opens projects. Press ⌘K or Ctrl+K for more actions."
+            }
+            (Locale::ZhCn, Message::FileManager) => "在文件管理器中显示",
+            (Locale::EnUs, Message::FileManager) => "Show in file manager",
+            (Locale::ZhCn, Message::Terminal) => "在终端中打开",
+            (Locale::EnUs, Message::Terminal) => "Open in terminal",
+            (Locale::ZhCn, Message::RemoteRepo) => "打开远程仓库",
+            (Locale::EnUs, Message::RemoteRepo) => "Open remote repository",
+            (Locale::ZhCn, Message::StarProject) => "收藏项目",
+            (Locale::EnUs, Message::StarProject) => "Favorite project",
+            (Locale::ZhCn, Message::UnstarProject) => "取消收藏项目",
+            (Locale::EnUs, Message::UnstarProject) => "Remove from favorites",
+            (Locale::ZhCn, Message::CopyName) => "复制名称",
+            (Locale::EnUs, Message::CopyName) => "Copy name",
+            (Locale::ZhCn, Message::CopyPath) => "复制完整路径",
+            (Locale::EnUs, Message::CopyPath) => "Copy path",
+            (Locale::ZhCn, Message::CopyLink) => "复制链接",
+            (Locale::EnUs, Message::CopyLink) => "Copy link",
+            (Locale::ZhCn, Message::RunDefault) => "执行默认操作",
+            (Locale::EnUs, Message::RunDefault) => "Run default action",
+            (Locale::ZhCn, Message::SearchActions) => "搜索操作…",
+            (Locale::EnUs, Message::SearchActions) => "Search actions…",
+            (Locale::ZhCn, Message::ActionHint) => "↑ ↓ 选择 · ↵ 执行 · Esc 返回",
+            (Locale::EnUs, Message::ActionHint) => "↑ ↓ Select · ↵ Run · Esc Back",
+            (Locale::ZhCn, Message::SaveProjectError) => "无法保存项目设置",
+            (Locale::EnUs, Message::SaveProjectError) => "Could not save project preferences",
             (Locale::ZhCn, Message::SearchPlaceholder) => {
-                "搜索应用（支持中文/拼音）、输入路径或网页关键词…"
+                "搜索应用、路径或网页…   f 文件 · d 文件夹 · p 项目 · git 仓库"
             }
             (Locale::ZhCn, Message::EmptyResults) => "没有匹配的项目",
             (Locale::ZhCn, Message::OpenSuccess) => "已交给系统打开",
             (Locale::ZhCn, Message::KeyboardHint) => {
-                "↑ ↓ ← → 选择   ·   ↵ 打开   ·   Esc 清空或隐藏"
+                "↑ ↓ 选择 · ↵ 打开 · ⌘K / Ctrl+K 操作 · Esc 返回"
             }
             (Locale::ZhCn, Message::ClipboardName) => "剪切板",
             (Locale::ZhCn, Message::ClipboardDescription) => {
@@ -63,7 +245,7 @@ impl I18n {
             (Locale::ZhCn, Message::ClipboardEmpty) => "复制文本、图片或文件后会显示在这里",
             (Locale::ZhCn, Message::ClipboardCopied) => "已复制到剪切板",
             (Locale::ZhCn, Message::ClipboardKeyboardHint) => {
-                "↑ ↓ 选择   ·   → 预览   ·   ↵ 粘贴   ·   Ctrl+D 固定   ·   Tab 切换列表   ·   Esc 返回"
+                "→ 预览 · ↵ 粘贴 · ⌘K / Ctrl+K 操作 · Ctrl+D 固定 · Tab 切换列表 · Esc 返回"
             }
             (Locale::ZhCn, Message::ClipboardPreviewKeyboardHint) => {
                 "↑ ↓ 切换   ·   ← / Esc 关闭预览   ·   ↵ 粘贴   ·   Ctrl+D 固定"
@@ -292,12 +474,36 @@ impl I18n {
             (Locale::ZhCn, Message::CodecJwtExpired) => "已过期",
             (Locale::ZhCn, Message::RevealInFinder) => "在 Finder 中显示",
             (Locale::EnUs, Message::SearchPlaceholder) => {
-                "Search apps by name or pinyin, enter a path, or search the web…"
+                "Search apps, paths or web…   f files · d folders · p projects · git repos"
             }
             (Locale::EnUs, Message::EmptyResults) => "No matching items",
+            (Locale::ZhCn, Message::Suggestions) => "剪贴板建议",
+            (Locale::EnUs, Message::Suggestions) => "Clipboard suggestions",
+            (Locale::ZhCn, Message::SuggestionsDescription) => {
+                "在主页根据当前剪贴板内容推荐操作，仅在本地识别。"
+            }
+            (Locale::EnUs, Message::SuggestionsDescription) => {
+                "Suggest actions on Home using local clipboard detection."
+            }
+            (Locale::ZhCn, Message::SuggestionUnavailable) => "剪贴板已变化或目标不可用",
+            (Locale::EnUs, Message::SuggestionUnavailable) => {
+                "Clipboard changed or target unavailable"
+            }
+            (Locale::ZhCn, Message::FileSearching) => "正在搜索本地目录…",
+            (Locale::EnUs, Message::FileSearching) => "Searching local folders…",
+            (Locale::ZhCn, Message::EditorMissing) => "未找到编辑器或目标路径",
+            (Locale::EnUs, Message::EditorMissing) => "Editor or path not found",
+            (Locale::ZhCn, Message::FilePartial) => "部分结果 · 可指定目录",
+            (Locale::EnUs, Message::FilePartial) => "Partial results",
+            (Locale::ZhCn, Message::FileHint) => {
+                "↵ 打开 · ⇧↵ 定位 · Alt↵ 复制路径 · ⌘K / Ctrl+K 操作"
+            }
+            (Locale::EnUs, Message::FileHint) => {
+                "↵ Open · ⇧↵ Reveal · Alt↵ Copy path · ⌘K / Ctrl+K Actions"
+            }
             (Locale::EnUs, Message::OpenSuccess) => "Sent to the system",
             (Locale::EnUs, Message::KeyboardHint) => {
-                "↑ ↓ ← → Select   ·   ↵ Open   ·   Esc Clear or Hide"
+                "↑ ↓ Select · ↵ Open · ⌘K / Ctrl+K Actions · Esc Back"
             }
             (Locale::EnUs, Message::ClipboardName) => "Clipboard",
             (Locale::EnUs, Message::ClipboardDescription) => {
@@ -307,7 +513,7 @@ impl I18n {
             (Locale::EnUs, Message::ClipboardEmpty) => "Copied text, images, and files appear here",
             (Locale::EnUs, Message::ClipboardCopied) => "Copied to clipboard",
             (Locale::EnUs, Message::ClipboardKeyboardHint) => {
-                "↑ ↓ Select   ·   → Preview   ·   ↵ Paste   ·   Ctrl+D Pin   ·   Tab Switch List   ·   Esc Back"
+                "→ Preview · ↵ Paste · ⌘K / Ctrl+K Actions · Ctrl+D Pin · Tab Switch · Esc Back"
             }
             (Locale::EnUs, Message::ClipboardPreviewKeyboardHint) => {
                 "↑ ↓ Switch   ·   ← / Esc Close preview   ·   ↵ Paste   ·   Ctrl+D Pin"
@@ -577,6 +783,14 @@ impl I18n {
 
     pub fn result_kind(&self, kind: ResultKind) -> &'static str {
         match (self.locale, kind) {
+            (_, ResultKind::Git) => "Git",
+            (_, ResultKind::Suggestion) => self.text(Message::Suggestions),
+            (Locale::ZhCn, ResultKind::File) => "文件",
+            (Locale::EnUs, ResultKind::File) => "File",
+            (Locale::ZhCn, ResultKind::Folder) => "文件夹",
+            (Locale::EnUs, ResultKind::Folder) => "Folder",
+            (Locale::ZhCn, ResultKind::Project) => "项目",
+            (Locale::EnUs, ResultKind::Project) => "Project",
             (Locale::ZhCn, ResultKind::Application) => "应用",
             (Locale::ZhCn, ResultKind::RecentApplication) => "最近使用",
             (Locale::ZhCn, ResultKind::Instant) => "即时结果",
@@ -596,6 +810,24 @@ impl I18n {
 
     pub fn result_title(&self, title: &ResultTitle) -> String {
         match (self.locale, title) {
+            (_, ResultTitle::Menu(label)) => label.clone(),
+            (locale, ResultTitle::Suggestion(action)) => {
+                let (zh, en) = match action {
+                    Suggestion::Json => ("用 JSON 编辑器格式化", "Format in JSON Editor"),
+                    Suggestion::Minify => ("压缩并复制 JSON", "Minify and copy JSON"),
+                    Suggestion::Yaml => ("用 YAML 编辑器格式化", "Format in YAML Editor"),
+                    Suggestion::Markdown => ("导入 Markdown 编辑器", "Import into Markdown Editor"),
+                    Suggestion::Translate => ("填入翻译工具", "Open in Translate"),
+                    Suggestion::Codec => ("打开编解码工具", "Open in Codec"),
+                    Suggestion::Timestamp => {
+                        ("转换时间戳并复制本地时间", "Copy timestamp as local time")
+                    }
+                    Suggestion::Url => ("用浏览器打开网址", "Open URL in browser"),
+                    Suggestion::Reveal => ("在文件管理器中显示", "Reveal in file manager"),
+                    Suggestion::Image => ("查看剪贴板图片历史", "Browse clipboard image history"),
+                };
+                if locale == Locale::ZhCn { zh } else { en }.into()
+            }
             (_, ResultTitle::Application(name)) => name.clone(),
             (_, ResultTitle::Instant(value)) => value.clone(),
             (Locale::ZhCn, ResultTitle::ClipboardPlugin) => "剪切板".into(),
@@ -646,6 +878,7 @@ impl I18n {
     pub fn result_detail(&self, detail: &ResultDetail) -> String {
         match detail {
             ResultDetail::Literal(value) => value.clone(),
+            ResultDetail::Suggestion => self.text(Message::Suggestions).into(),
             ResultDetail::ClipboardPlugin => self.text(Message::ClipboardDescription).into(),
             ResultDetail::JsonPlugin => self.text(Message::JsonDescription).into(),
             ResultDetail::YamlPlugin => self.text(Message::YamlDescription).into(),
@@ -745,6 +978,68 @@ impl I18n {
 
 #[derive(Clone, Copy)]
 pub enum Message {
+    GitOlder,
+    GitWorkspace,
+    GitInvalidName,
+    GitNeedMessage,
+    GitBlocked,
+    GitStale,
+    GitNeedStage,
+    GitFilter,
+    GitCommitted,
+    GitConfirmTitle,
+    GitAllStaged,
+    GitCancel,
+    GitConfirm,
+    GitDiscardPrompt,
+    GitDiscard,
+    GitFiles,
+    GitHistory,
+    GitRefresh,
+    GitStaged,
+    GitUnstaged,
+    GitStage,
+    GitUnstage,
+    GitReview,
+    GitCopyHash,
+    GitTruncated,
+    GitCopyRemote,
+    GitLoading,
+    GitFailed,
+    GitMissing,
+    GitNotRepo,
+    GitClean,
+    GitNoStash,
+    GitEmpty,
+    GitBranchHint,
+    GitHashHint,
+    GitChangesHint,
+    GitWorktreeHint,
+    PasteEntry,
+    PlainEntry,
+    FavoriteEntry,
+    PreviewEntry,
+    ProjectEditor,
+    ProjectEditorHelp,
+    FileManager,
+    Terminal,
+    RemoteRepo,
+    StarProject,
+    UnstarProject,
+    CopyName,
+    CopyPath,
+    CopyLink,
+    RunDefault,
+    SearchActions,
+    ActionHint,
+    SaveProjectError,
+    Suggestions,
+    SuggestionsDescription,
+    SuggestionUnavailable,
+    FileSearching,
+    FilePartial,
+    EditorMissing,
+    FileHint,
     SearchPlaceholder,
     EmptyResults,
     OpenSuccess,

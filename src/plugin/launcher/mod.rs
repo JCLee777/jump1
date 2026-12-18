@@ -1,7 +1,10 @@
 //! Default home plugin: application, path, web, and quick-action search.
 
+pub(crate) mod files;
 mod instant;
+pub(crate) mod projects;
 mod search;
+mod suggestions;
 pub mod view;
 pub mod web_search;
 
@@ -147,6 +150,10 @@ impl LauncherVisibilityItem {
 pub struct LauncherPlugin {
     query: String,
     query_generation: u64,
+    pub files: Option<files::Search>,
+    pub projects: projects::Projects,
+    pub suggestions: suggestions::Suggestions,
+    pub suggest: bool,
     apps: Vec<ApplicationEntry>,
     recent_paths: Vec<std::path::PathBuf>,
     recent_limit: usize,
@@ -217,6 +224,14 @@ impl LauncherPlugin {
         Self {
             query: String::new(),
             query_generation: 1,
+            files: None,
+            projects: projects::Projects::load(storage.as_ref()),
+            suggestions: Default::default(),
+            suggest: storage
+                .as_ref()
+                .and_then(|s| s.read_text("suggestions.conf"))
+                .as_deref()
+                != Some("hide"),
             apps: Vec::new(),
             recent_paths,
             recent_limit,
@@ -234,9 +249,23 @@ impl LauncherPlugin {
 
     pub fn set_query(&mut self, query: String) {
         if self.query != query {
+            self.files = None;
             self.query_generation = self.query_generation.wrapping_add(1);
             self.query = query;
         }
+    }
+
+    pub fn begin_search(&mut self) -> Option<files::Request> {
+        if self.files.is_some()
+            || web_search::match_web_search(&self.query, &self.web_searches.borrow()).is_some()
+        {
+            return None;
+        }
+        let mut search = files::Search::default();
+        let mut request = search.start(&self.query, crate::platform::home_dir()?)?;
+        request.prioritize(&self.projects);
+        self.files = Some(search);
+        Some(request)
     }
 
     pub fn query(&self) -> &str {
@@ -244,16 +273,20 @@ impl LauncherPlugin {
     }
 
     pub fn clear_query(&mut self) {
-        if !self.query.is_empty() {
-            self.query_generation = self.query_generation.wrapping_add(1);
-            self.query.clear();
-        }
+        self.set_query(String::new());
     }
 
     pub fn results(&self) -> Vec<SearchResult> {
+        if let Some(files) = &self.files {
+            return files.results.clone();
+        }
         let mut results = Vec::new();
         if self.query.trim().is_empty() {
             results.extend(self.recent_results());
+            if self.suggest {
+                // Hidden home shortcuts remain available as contextual actions.
+                results.extend(self.suggestions.rows());
+            }
         } else {
             if let Some(custom_web) =
                 web_search::match_web_search(&self.query, &self.web_searches.borrow())
@@ -321,7 +354,12 @@ impl LauncherPlugin {
 
         let first_entry = results
             .iter()
-            .take_while(|result| result.kind == ResultKind::RecentApplication)
+            .take_while(|result| {
+                matches!(
+                    result.kind,
+                    ResultKind::RecentApplication | ResultKind::Suggestion
+                )
+            })
             .count();
         results[first_entry..].sort_by_key(|result| {
             std::cmp::Reverse(
@@ -376,6 +414,25 @@ impl LauncherPlugin {
                 "default".to_owned()
             },
         });
+        use crate::i18n::Message;
+        definitions.push(self.projects.setting(i18n));
+        definitions.push(crate::plugin::settings::SettingDefinition {
+            plugin: crate::plugin::PluginId::Launcher,
+            key: "suggestions",
+            title: i18n.text(Message::Suggestions).into(),
+            description: i18n.text(Message::SuggestionsDescription).into(),
+            options: vec![
+                (
+                    "show".into(),
+                    i18n.text(Message::LauncherVisibilityShow).into(),
+                ),
+                (
+                    "hide".into(),
+                    i18n.text(Message::LauncherVisibilityHide).into(),
+                ),
+            ],
+            selected: if self.suggest { "show" } else { "hide" }.into(),
+        });
         definitions.extend(LauncherVisibilityItem::ALL.into_iter().map(|item| {
             let description = if item.is_plugin() {
                 crate::i18n::Message::LauncherPluginVisibilityDescription
@@ -412,6 +469,19 @@ impl LauncherPlugin {
     }
 
     pub fn apply_setting(&mut self, key: &str, value: &str) -> bool {
+        if key == "project_editor" {
+            return self.projects.set_editor(value);
+        }
+        if key == "suggestions" && matches!(value, "show" | "hide") {
+            self.suggest = value == "show";
+            if !self.suggest {
+                self.suggestions.update(None);
+            }
+            if let Some(storage) = &self.storage {
+                storage.write_text_atomic("suggestions.conf", value);
+            }
+            return true;
+        }
         if key == "entry_sort" {
             self.sort_entries_by_usage = match value {
                 "usage" => true,
@@ -554,6 +624,8 @@ impl Plugin for LauncherPlugin {
             version: "0.1.0",
             kind: PluginKind::Page,
             permissions: &[
+                PluginPermission::ClipboardRead,
+                PluginPermission::ClipboardWrite,
                 PluginPermission::ProcessLaunch,
                 PluginPermission::Filesystem,
             ],

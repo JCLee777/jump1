@@ -22,9 +22,52 @@ pub enum CommandAction {
     Application(ApplicationEntry),
     OpenPlugin(PluginId),
     Path(PathBuf),
+    Project(PathBuf),
+    GitWorkspace(PathBuf),
+    OpenWith {
+        path: PathBuf,
+        tool: String,
+        project: bool,
+    },
+    ToggleProject(PathBuf),
+    BrowseGit(GitList),
+    ClipboardAction(ClipboardAction),
     RevealPath(PathBuf),
     Url(String),
     CopyText(String),
+    Suggestion(Suggestion, u64),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GitList {
+    Changes,
+    Branches,
+    Commits,
+    Worktrees,
+    Stashes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClipboardAction {
+    Paste,
+    Plain,
+    Favorite,
+    Preview,
+    Import(PluginId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Suggestion {
+    Json,
+    Minify,
+    Yaml,
+    Markdown,
+    Translate,
+    Codec,
+    Timestamp,
+    Url,
+    Reveal,
+    Image,
 }
 
 #[derive(Clone)]
@@ -40,6 +83,11 @@ pub struct SearchResult {
 pub enum ResultKind {
     Application,
     RecentApplication,
+    Suggestion,
+    File,
+    Folder,
+    Project,
+    Git,
     Instant,
     Path,
     Plugin,
@@ -49,6 +97,8 @@ pub enum ResultKind {
 
 #[derive(Clone, Debug)]
 pub enum ResultTitle {
+    Suggestion(Suggestion),
+    Menu(String),
     Application(String),
     Instant(String),
     ClipboardPlugin,
@@ -70,6 +120,7 @@ pub enum ResultTitle {
 
 #[derive(Clone, Debug)]
 pub enum ResultDetail {
+    Suggestion,
     ClipboardPlugin,
     JsonPlugin,
     YamlPlugin,

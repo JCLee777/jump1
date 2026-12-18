@@ -9,6 +9,26 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.37] - 2026-12-18
+
+### 简体中文
+
+- 将 Git 工作区拆分为独立原生窗口，脱离启动器面板：主面板隐藏、失焦或切换应用时不会隐藏 Git 窗口，可同时打开多个仓库窗口，同仓库再次打开会复用已有窗口；关闭有提交说明或审核中的窗口前会先确认。
+- 输入 `git` 打开仓库工作区，查看提交历史与逐行差异，按文件暂存或取消暂存，审核后创建本地提交。
+- 项目操作菜单新增 Git 变更、分支、提交、工作树和储藏搜索，可定位文件、复制分支名和完整哈希。
+- 主页根据剪贴板内容推荐操作，可在设置中关闭。修复识别部分中文文本时可能崩溃的问题。
+- 新增 `f` 文件、`d` 文件夹和 `p` 开发项目搜索，支持指定目录、复制路径和用 VS Code 打开。
+- 在主页和剪贴板按 ⌘K 或 Ctrl+K 搜索操作。项目支持选择默认编辑器、在终端打开、收藏、最近使用和查看本地 Git 状态。
+
+### English
+
+- Moved the Git workspace into its own native window, independent of the launcher panel: hiding or blurring the launcher no longer hides Git, each repository can have its own window, reopening reuses the existing window, and closing with a draft commit message or an open review asks for confirmation.
+- Type `git` to browse repositories, inspect commit history and diffs, stage or unstage files, and review a local commit before confirming it.
+- Browse Git changes, branches, commits, worktrees and stashes from project actions. Reveal changed files and copy branch names or full hashes.
+- Added optional clipboard suggestions on Home and fixed a crash when detecting some Unicode text.
+- Search files (`f`), folders (`d`) and projects (`p`), scope searches to a directory, copy paths or open results in VS Code.
+- Press ⌘K or Ctrl+K to search actions on Home and in Clipboard. Choose a project editor, open a terminal, favorite projects and see recent projects and local Git status.
+
 ## [0.1.36] - 2026-12-18
 
 ### 简体中文

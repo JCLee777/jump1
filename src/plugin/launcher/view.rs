@@ -22,6 +22,53 @@ use super::{CommandAction, LauncherPlugin, ResultKind, SearchResult};
 
 pub type ActivateHandler = Rc<dyn for<'a, 'b> Fn(CommandAction, &'a mut Window, &'b mut App)>;
 
+pub fn action_menu(
+    input: &Entity<InputState>,
+    scroll: &ScrollHandle,
+    rows: Vec<SearchResult>,
+    selected: usize,
+    browser: Option<&crate::plugin::git::browser::Browser>,
+    i18n: &I18n,
+    theme: &AppTheme,
+    activate: ActivateHandler,
+) -> AnyElement {
+    let count = rows.len();
+    page_root(theme)
+        .child(search_header(input, theme, browser.is_none()))
+        .child(divider(theme))
+        .child(
+            result_list(scroll, theme)
+                .when(count == 0, |list| {
+                    list.child(empty_state(
+                        Glyph::Search,
+                        i18n.text(browser.map_or(Message::EmptyResults, |b| b.empty())),
+                        theme,
+                    ))
+                })
+                .children(rows.into_iter().enumerate().map(|(index, row)| {
+                    result_row(index, index == selected, row, i18n, theme, activate.clone())
+                })),
+        )
+        .child(status_bar(
+            browser.map_or_else(
+                || count.to_string(),
+                |b| {
+                    if b.copied {
+                        i18n.text(Message::ClipboardCopied).into()
+                    } else {
+                        format!("{} · {count}", i18n.git_list(b.list))
+                    }
+                },
+            ),
+            kbd_hint(
+                browser.map_or(i18n.text(Message::ActionHint), |b| b.hint(i18n)),
+                theme,
+            ),
+            theme,
+        ))
+        .into_any_element()
+}
+
 pub fn render(
     input: &Entity<InputState>,
     scroll: &ScrollHandle,
@@ -58,7 +105,24 @@ pub fn render(
         .cloned()
         .enumerate()
         .filter(|(_, result)| result.kind != ResultKind::RecentApplication)
-        .map(|(index, result)| {
+        .map(|(index, mut result)| {
+            if let CommandAction::Project(path) | CommandAction::GitWorkspace(path) = &result.action
+            {
+                let projects = &launcher.projects;
+                let mut title = i18n.result_title(&result.title);
+                if projects.favorite(path) {
+                    title.insert_str(0, "★  ");
+                } else if projects.recent(path) {
+                    title.insert_str(0, "◷  ");
+                }
+                if let Some((repo, git)) = &projects.git
+                    && repo == path
+                {
+                    title.push_str("   ·   ");
+                    title.push_str(&i18n.git_summary(git));
+                }
+                result.title = crate::plugin::protocol::ResultTitle::Instant(title);
+            }
             result_row(
                 index,
                 index == selected,
@@ -70,11 +134,19 @@ pub fn render(
         })
         .collect();
 
-    let status_left =
-        status.unwrap_or_else(|| i18n.result_summary(results.len(), launcher.app_count()));
+    let searching = launcher
+        .files
+        .as_ref()
+        .is_some_and(|search| search.pending());
+    let status_left = status.unwrap_or_else(|| match &launcher.files {
+        Some(_) if searching => i18n.text(Message::FileSearching).into(),
+        Some(search) if search.partial => i18n.text(Message::FilePartial).into(),
+        Some(_) => results.len().to_string(),
+        None => i18n.result_summary(results.len(), launcher.app_count()),
+    });
 
     page_root(theme)
-        .child(search_header(input, theme))
+        .child(search_header(input, theme, true))
         .child(divider(theme))
         .child(
             result_list(scroll, theme)
@@ -88,7 +160,11 @@ pub fn render(
                 .when(rows.is_empty() && recent_items.is_empty(), |this| {
                     this.child(empty_state(
                         Glyph::Search,
-                        i18n.text(Message::EmptyResults),
+                        i18n.text(if searching {
+                            Message::FileSearching
+                        } else {
+                            Message::EmptyResults
+                        }),
                         theme,
                     ))
                 })
@@ -96,18 +172,25 @@ pub fn render(
         )
         .child(status_bar(
             status_left,
-            kbd_hint(i18n.text(Message::KeyboardHint), theme),
+            kbd_hint(
+                i18n.text(if launcher.files.is_some() {
+                    Message::FileHint
+                } else {
+                    Message::KeyboardHint
+                }),
+                theme,
+            ),
             theme,
         ))
         .into_any_element()
 }
 
-fn search_header(input: &Entity<InputState>, theme: &AppTheme) -> impl IntoElement {
+fn search_header(input: &Entity<InputState>, theme: &AppTheme, padded: bool) -> impl IntoElement {
     let colors = theme.semantic.colors;
     let spacing = theme.semantic.spacing;
     div()
         .w_full()
-        .pt(theme.metrics.header_top)
+        .when(padded, |this| this.pt(theme.metrics.header_top))
         .pb(spacing.xs)
         .px(spacing.lg)
         .child(
@@ -146,7 +229,10 @@ fn result_row(
     let title = i18n.result_title(&result.title);
     let detail = i18n.result_detail(&result.detail);
     let kind = i18n.result_kind(result.kind);
-    let compact = result.kind == ResultKind::Application;
+    let compact = matches!(
+        result.kind,
+        ResultKind::Application | ResultKind::Suggestion
+    );
     let action = result.action;
 
     let mut text = div()
@@ -196,7 +282,7 @@ fn result_row(
         )
         .child(text);
 
-    if !compact {
+    if result.kind != ResultKind::Application {
         row = row.child(badge(kind, selected, theme));
     }
     if selected {
@@ -320,6 +406,14 @@ fn result_icon(result: &SearchResult, selected: bool, theme: &AppTheme) -> AnyEl
     let fallback_glyph = match result.kind {
         ResultKind::Application | ResultKind::RecentApplication => Glyph::Application,
         ResultKind::Instant => Glyph::Copy,
+        ResultKind::Git => match result.action {
+            CommandAction::RevealPath(_) => Glyph::File,
+            CommandAction::Project(_) => Glyph::Folder,
+            _ => Glyph::Copy,
+        },
+        ResultKind::Suggestion => Glyph::Clipboard,
+        ResultKind::File => Glyph::File,
+        ResultKind::Folder | ResultKind::Project => Glyph::Folder,
         ResultKind::Path | ResultKind::QuickAction => Glyph::Folder,
         ResultKind::Plugin => match result.title {
             crate::plugin::protocol::ResultTitle::JsonPlugin => Glyph::Json,

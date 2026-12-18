@@ -61,7 +61,7 @@ fn instant_result(title: String, detail: String, copy_text: String) -> SearchRes
     }
 }
 
-fn evaluate_timestamp(input: &str) -> Option<SearchResult> {
+pub(super) fn evaluate_timestamp(input: &str) -> Option<SearchResult> {
     if !input.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
