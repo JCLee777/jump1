@@ -547,8 +547,15 @@ impl Jump1Shell {
                 {
                     this.selected = 0;
                     this.scroll_to_result(0);
-                    cx.notify();
                 }
+                if !this.update_prompt_is_visible() {
+                    if this.action_target.is_some() {
+                        window.focus(&this.action_input.focus_handle(cx), cx);
+                    } else {
+                        this.focus_active_plugin(window, cx);
+                    }
+                }
+                cx.notify();
             } else if this.external_open_guard.should_preserve_panel() {
                 // A link opened an external app; keep the launcher visible while focus moves.
             } else if this
@@ -1433,6 +1440,36 @@ impl Jump1Shell {
         cx.activate(true);
         platform::show_panel_window(window);
         window.activate_window();
+        #[cfg(target_os = "macos")]
+        {
+            let window_handle = window.window_handle();
+            let shell = cx.entity().downgrade();
+            let timer = cx.background_executor().clone();
+            cx.spawn(async move |_, cx| {
+                timer.timer(Duration::from_millis(30)).await;
+                let _ = window_handle.update(cx, |_, window, cx| {
+                    if !platform::is_panel_visible(window) {
+                        return;
+                    }
+                    if !window.is_window_active() {
+                        cx.activate(true);
+                        platform::show_panel_window(window);
+                        window.activate_window();
+                    }
+                    let _ = shell.update(cx, |shell, cx| {
+                        if !shell.update_prompt_is_visible() {
+                            if shell.action_target.is_some() {
+                                window.focus(&shell.action_input.focus_handle(cx), cx);
+                            } else {
+                                shell.focus_active_plugin(window, cx);
+                            }
+                            cx.notify();
+                        }
+                    });
+                });
+            })
+            .detach();
+        }
     }
 
     fn run_shortcut_binding(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {

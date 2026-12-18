@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.39] - 2026-12-18
+
+### 简体中文
+
+- 修复 macOS 呼出主面板时窗口偶尔未成为活动窗口或键盘焦点未落到当前输入控件的问题：显示面板时显式激活应用与窗口，并在激活后恢复插件输入框或操作菜单焦点。
+
+### English
+
+- Fixed an issue on macOS where a shown launcher panel could occasionally remain inactive or leave keyboard focus off the current input: explicitly activate the app and window when showing the panel and restore focus to the active plugin input or action menu after activation.
+
 ## [0.1.38] - 2026-12-18
 
 ### 简体中文

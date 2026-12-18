@@ -1453,7 +1453,8 @@ pub(crate) fn install_tray_icon(window: &gpui_kit::Window) {
 pub(crate) fn show_panel_window(window: &gpui_kit::Window) {
     #[cfg(target_os = "macos")]
     {
-        use objc2_app_kit::NSView;
+        use objc2::{class, msg_send, runtime::AnyObject, sel};
+        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSView};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
@@ -1463,10 +1464,24 @@ pub(crate) fn show_panel_window(window: &gpui_kit::Window) {
             return;
         };
         objc2::rc::autoreleasepool(|_| {
+            let app: *mut AnyObject =
+                unsafe { msg_send![class!(NSApplication), sharedApplication] };
+            if !app.is_null() {
+                let app = unsafe { &*app };
+                let responds_to_activate: bool =
+                    unsafe { msg_send![app, respondsToSelector: sel!(activate)] };
+                if responds_to_activate {
+                    let _: () = unsafe { msg_send![app, activate] };
+                }
+                let _: () = unsafe { msg_send![app, activateIgnoringOtherApps: true] };
+            }
+            let _ = NSRunningApplication::currentApplication()
+                .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
             let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
             if let Some(native_window) = view.window() {
                 native_window.orderFrontRegardless();
                 native_window.makeKeyAndOrderFront(None);
+                let _ = native_window.makeFirstResponder(Some(view));
             }
         });
     }
