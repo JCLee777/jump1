@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.41] - 2026-12-18
+
+### 简体中文
+
+- 修复更新下载完成后，若更新就绪提示随主面板失焦隐藏，全局快捷键会被该提示状态拦住而无法再次唤出面板的问题：主快捷键始终可切换面板，快捷绑定在面板隐藏时也会先唤回面板和更新提示。
+
+### English
+
+- Fixed an issue where, after an update finished downloading, hiding the panel with the update-ready prompt still open caused global shortcuts to be ignored, making the panel unreachable: the launcher shortcut now always toggles the panel, and shortcut bindings first restore a hidden panel with its update prompt.
+
 ## [0.1.40] - 2026-12-18
 
 ### 简体中文

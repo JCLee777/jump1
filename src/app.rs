@@ -603,17 +603,18 @@ impl Jump1Shell {
                     let alive = window_handle
                         .update(cx, |_, window, cx| {
                             shortcut_shell
-                                .update(cx, |shell, cx| {
-                                    if shell.update_prompt_is_visible() {
-                                        return;
+                                .update(cx, |shell, cx| match action {
+                                    ShortcutAction::ToggleLauncher => {
+                                        shell.toggle_panel(window, cx)
                                     }
-                                    match action {
-                                        ShortcutAction::ToggleLauncher => {
-                                            shell.toggle_panel(window, cx)
+                                    ShortcutAction::RunBinding(id) => {
+                                        if shell.update_prompt_is_visible() {
+                                            if !platform::is_panel_visible(window) {
+                                                shell.toggle_panel(window, cx);
+                                            }
+                                            return;
                                         }
-                                        ShortcutAction::RunBinding(id) => {
-                                            shell.run_shortcut_binding(id, window, cx)
-                                        }
+                                        shell.run_shortcut_binding(id, window, cx)
                                     }
                                 })
                                 .is_ok()
