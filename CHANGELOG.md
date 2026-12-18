@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.38] - 2026-12-18
+
+### 简体中文
+
+- 修复 macOS 下光标聚焦在其他应用输入框时，通过全局快捷键唤出剪切板等面板出现闪一下即消失的问题：主面板改用常规激活式浮层 `NSPanel`（`WindowKind::Floating`）避免非激活面板与输入法争抢焦点，在面板呼出瞬间屏蔽瞬时失焦误隐藏，并在执行快捷绑定时立即记录来源应用以稳定回贴。
+
+### English
+
+- Fixed an issue on macOS where triggering a global shortcut (such as opening Clipboard) while focused in another app's text field caused the panel to flash briefly and disappear: switched the main launcher to an activating floating `NSPanel` (`WindowKind::Floating`) to avoid focus contention with active text inputs/IMEs, guarded against transient resign-key events right after showing the panel, and recorded the previous frontmost app when running shortcut bindings.
+
 ## [0.1.37] - 2026-12-18
 
 ### 简体中文

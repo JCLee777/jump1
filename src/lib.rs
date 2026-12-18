@@ -68,7 +68,7 @@ pub fn run() {
                 window_decorations: Some(WindowDecorations::Client),
                 window_background: WindowBackgroundAppearance::Blurred,
                 kind: if cfg!(target_os = "macos") {
-                    WindowKind::PopUp
+                    WindowKind::Floating
                 } else {
                     WindowKind::Normal
                 },

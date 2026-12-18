@@ -1,4 +1,7 @@
-use std::{rc::Rc, time::Duration};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
     base::InteractiveElementExt as _,
@@ -67,6 +70,7 @@ pub(crate) struct Jump1Shell {
     shortcut_conflicts: Vec<u64>,
     previous_application: Option<platform::ApplicationTarget>,
     external_open_guard: ExternalOpenGuard,
+    panel_activated_at: Option<Instant>,
 }
 
 struct MainWindowDragState {
@@ -547,6 +551,14 @@ impl Jump1Shell {
                 }
             } else if this.external_open_guard.should_preserve_panel() {
                 // A link opened an external app; keep the launcher visible while focus moves.
+            } else if this
+                .panel_activated_at
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(200))
+            {
+                // Ignore transient resign-key notifications while the panel is taking focus
+                // from another app's text input or IME session.
+                cx.activate(true);
+                platform::show_panel_window(window);
             } else {
                 this.hide_panel(window, cx);
             }
@@ -751,6 +763,7 @@ impl Jump1Shell {
             shortcut_conflicts,
             previous_application,
             external_open_guard,
+            panel_activated_at: None,
         }
     }
 
@@ -1412,16 +1425,20 @@ impl Jump1Shell {
         self.focus_active_plugin(window, cx);
     }
 
-    fn activate_panel_window(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate_panel_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !platform::is_panel_visible(window) {
             platform::center_window_on_pointer(window);
         }
+        self.panel_activated_at = Some(Instant::now());
         cx.activate(true);
         platform::show_panel_window(window);
         window.activate_window();
     }
 
     fn run_shortcut_binding(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(target) = platform::frontmost_application() {
+            self.previous_application = Some(target);
+        }
         let Some((query, auto_copy)) = self
             .plugins
             .shortcuts()
@@ -1723,6 +1740,7 @@ impl Jump1Shell {
     }
 
     fn hide_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel_activated_at = None;
         self.git_task = None;
         self.close_actions(window, cx);
         if self.plugins.active() == PluginId::Clipboard {
