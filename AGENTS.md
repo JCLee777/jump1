@@ -58,6 +58,11 @@ Jump1 是轻量桌面启动器与工具箱。命令面板是入口，应用启�
 - Publish through GitHub Releases only. Push a `vMAJOR.MINOR.PATCH` tag that
   matches `Cargo.toml`; `.github/workflows/release.yml` validates the tag and
   changelog before publishing. Release notes come from that changelog section.
+- Every release must pass the full test suite before anything is built or
+  published. Run `cargo fmt --check`, `cargo check`, and `cargo test` locally
+  before pushing a release tag, and keep the release workflow's `test` job
+  (macOS and Windows) as a required gate for the build jobs. If tests fail,
+  fix them first; never bypass the gate to ship a release.
 - Treat a published release and its tag as immutable. Correct a published build
   with a new patch version rather than moving its tag or replacing its asset.
 - Supported release targets are Apple Silicon macOS (`aarch64-apple-darwin`),
@@ -95,7 +100,8 @@ Jump1 是轻量桌面启动器与工具箱。命令面板是入口，应用启�
 ```bash
 cargo fmt --check
 cargo check
+cargo test
 cargo run --release
 ```
 
-Run formatting and compilation checks before handing off code changes. Cross-platform code must compile conceptually behind target-specific `cfg`; only claim runtime verification for tested systems.
+Run formatting, compilation, and test checks before handing off code changes. Cross-platform code must compile conceptually behind target-specific `cfg`; only claim runtime verification for tested systems.

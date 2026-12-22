@@ -33,6 +33,8 @@ pub struct CompareEditorProps<'a> {
     pub hint_text: &'static str,
     pub left_editor: &'a Entity<EditorState>,
     pub right_editor: &'a Entity<EditorState>,
+    pub left_editor_id: &'static str,
+    pub right_editor_id: &'static str,
 }
 
 pub fn render_compare_editor(
@@ -98,39 +100,42 @@ pub fn render_compare_editor(
             .children(utility_actions);
     }
 
-    let editor_pane = |editor: &Entity<EditorState>, label: Option<&'static str>| {
-        let mut container = div()
-            .flex_1()
-            .min_w(px(0.))
-            .min_h(px(0.))
-            .flex()
-            .flex_col()
-            .overflow_hidden();
-        if let Some(label) = label {
-            container = container.child(
-                div()
-                    .h(px(28.))
-                    .px(spacing.md)
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(theme.materials.divider)
-                    .text_size(px(11.))
-                    .line_height(typography.xs.line_height)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.muted_foreground)
-                    .child(label),
-            );
-        }
-        container.child(
-            Editor::new(editor)
-                .appearance(false)
-                .bordered(false)
+    let editor_pane =
+        |editor: &Entity<EditorState>, id: &'static str, label: Option<&'static str>| {
+            let mut container = div()
+                .id(id)
+                .test_support()
                 .flex_1()
+                .min_w(px(0.))
                 .min_h(px(0.))
-                .w_full(),
-        )
-    };
+                .flex()
+                .flex_col()
+                .overflow_hidden();
+            if let Some(label) = label {
+                container = container.child(
+                    div()
+                        .h(px(28.))
+                        .px(spacing.md)
+                        .flex()
+                        .items_center()
+                        .border_b_1()
+                        .border_color(theme.materials.divider)
+                        .text_size(px(11.))
+                        .line_height(typography.xs.line_height)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.muted_foreground)
+                        .child(label),
+                );
+            }
+            container.child(
+                Editor::new(editor)
+                    .appearance(false)
+                    .bordered(false)
+                    .flex_1()
+                    .min_h(px(0.))
+                    .w_full(),
+            )
+        };
 
     let status_left = div()
         .flex()
@@ -157,11 +162,15 @@ pub fn render_compare_editor(
                 .flex()
                 .child(editor_pane(
                     props.left_editor,
+                    props.left_editor_id,
                     props.compare_mode.then_some(props.left_label),
                 ))
                 .when(props.compare_mode, |this| {
-                    this.child(vertical_divider(theme))
-                        .child(editor_pane(props.right_editor, Some(props.right_label)))
+                    this.child(vertical_divider(theme)).child(editor_pane(
+                        props.right_editor,
+                        props.right_editor_id,
+                        Some(props.right_label),
+                    ))
                 }),
         )
         .child(status_bar(

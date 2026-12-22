@@ -65,9 +65,47 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  test:
+    name: Run tests (${{ matrix.os }})
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          toolchain="$(sed -nE 's/^channel = "([^"]+)"/\1/p' rust-toolchain.toml | head -n 1)"
+          if [[ -z "$toolchain" ]]; then
+            echo "Could not read the Rust toolchain from rust-toolchain.toml." >&2
+            exit 1
+          fi
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          rustup component add rustfmt --toolchain "$toolchain"
+
+      - name: Run formatting, compilation, and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo check
+          cargo test
+
   build-macos:
     name: Build macOS packages
-    needs: validate
+    needs: [validate, test]
     strategy:
       matrix:
         include:
@@ -116,7 +154,7 @@ jobs:
 
   build-windows:
     name: Build Windows x86_64 packages
-    needs: validate
+    needs: [validate, test]
     runs-on: windows-latest
     steps:
       - name: Check out source

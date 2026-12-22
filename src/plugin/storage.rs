@@ -21,6 +21,12 @@ impl PluginStorage {
         })
     }
 
+    pub(crate) fn for_plugin_in(root: &std::path::Path, plugin: PluginId) -> Self {
+        Self {
+            root: root.join("plugins").join(plugin.slug()),
+        }
+    }
+
     pub fn root(&self) -> &std::path::Path {
         &self.root
     }

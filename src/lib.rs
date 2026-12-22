@@ -1,6 +1,8 @@
 //! Application bootstrap and module boundaries for Jump1.
 
 mod app;
+#[cfg(test)]
+mod e2e_tests;
 mod hotkey;
 mod i18n;
 mod icon;

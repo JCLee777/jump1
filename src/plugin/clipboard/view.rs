@@ -602,10 +602,13 @@ pub fn render(
                     theme.semantic.colors.muted_foreground.opacity(0.85),
                 ))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .child(Input::new(input).appearance(false).w_full().bordered(false)),
+                    div().flex_1().min_w(px(0.)).child(
+                        Input::new(input)
+                            .id("clipboard-search-input")
+                            .appearance(false)
+                            .w_full()
+                            .bordered(false),
+                    ),
                 ),
         )
         .child(toolbar_separator(theme))
@@ -1330,6 +1333,7 @@ fn clipboard_row(
         .child(
             div()
                 .id(format!("clipboard-favorite-{index}"))
+                .test_support()
                 .size(theme.metrics.toolbar_button_height)
                 .flex_shrink_0()
                 .flex()

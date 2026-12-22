@@ -89,6 +89,22 @@ impl CodecPage {
         self.source.focus_handle(cx)
     }
 
+    #[cfg(test)]
+    pub(crate) fn source_text(&self, cx: &App) -> String {
+        self.source.read(cx).value().to_string()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn output_text(&self, cx: &App) -> String {
+        self.compute_text_output(&self.source_text(cx))
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mode_direction(&self) -> (CodecMode, CodecDirection) {
+        (self.mode, self.direction)
+    }
+
     pub fn set_locale(&mut self, locale: Locale, window: &mut Window, cx: &mut Context<Self>) {
         self.locale = locale;
         self.source.update(cx, |source, cx| {

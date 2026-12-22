@@ -169,6 +169,21 @@ impl MarkdownPage {
         self.editor.focus_handle(cx)
     }
 
+    #[cfg(test)]
+    pub(crate) fn draft(&self) -> &str {
+        &self.draft
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_preview(&self) -> bool {
+        self.mode == MarkdownViewMode::Preview
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_edit(&self) -> bool {
+        self.mode == MarkdownViewMode::Edit
+    }
+
     pub fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) {
         self.locale = locale;
         self.summary = markdown_summary(&self.draft, &I18n::new(locale));

@@ -191,6 +191,8 @@ pub struct PluginManager {
     settings: SettingsPlugin,
     system: SystemPlugin,
     shortcuts: ShortcutPlugin,
+    /// Isolated data root for tests; `None` uses the platform data directory.
+    storage_root: Option<std::path::PathBuf>,
 }
 
 impl PluginManager {
@@ -198,21 +200,60 @@ impl PluginManager {
         preferences: crate::state::Preferences,
         on_event: PluginEventHandler,
         external_open_guard: ExternalOpenGuard,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        Self::load_with_storage_root(preferences, on_event, external_open_guard, None, window, cx)
+    }
+
+    /// Load with every plugin's storage rooted under `storage_root` instead of
+    /// the platform data directory. Used by tests to stay off real user data.
+    pub(crate) fn load_isolated(
+        preferences: crate::state::Preferences,
+        on_event: PluginEventHandler,
+        external_open_guard: ExternalOpenGuard,
+        storage_root: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        Self::load_with_storage_root(
+            preferences,
+            on_event,
+            external_open_guard,
+            Some(storage_root),
+            window,
+            cx,
+        )
+    }
+
+    fn storage_for(root: &Option<std::path::PathBuf>, plugin: PluginId) -> Option<PluginStorage> {
+        match root {
+            Some(root) => Some(PluginStorage::for_plugin_in(root, plugin)),
+            None => PluginStorage::for_plugin(plugin),
+        }
+    }
+
+    fn load_with_storage_root(
+        preferences: crate::state::Preferences,
+        on_event: PluginEventHandler,
+        external_open_guard: ExternalOpenGuard,
+        storage_root: Option<std::path::PathBuf>,
         _window: &mut Window,
         _cx: &mut App,
     ) -> Self {
-        let launcher_storage = PluginStorage::for_plugin(PluginId::Launcher);
+        let launcher_storage = Self::storage_for(&storage_root, PluginId::Launcher);
         let launcher = LauncherPlugin::load(launcher_storage.clone());
-        let clipboard = ClipboardPlugin::load(PluginStorage::for_plugin(PluginId::Clipboard));
+        let clipboard =
+            ClipboardPlugin::load(Self::storage_for(&storage_root, PluginId::Clipboard));
         let settings = SettingsPlugin::new();
         let system = SystemPlugin::new(
             preferences.theme,
             preferences.accent_color,
             preferences.locale,
-            crate::platform::launch_at_login_enabled(),
+            storage_root.is_none() && crate::platform::launch_at_login_enabled(),
             preferences.panel_size,
         );
-        let shortcuts = ShortcutPlugin::load(PluginStorage::for_plugin(PluginId::Shortcuts));
+        let shortcuts = ShortcutPlugin::load(Self::storage_for(&storage_root, PluginId::Shortcuts));
         let mut registry = PluginRegistry::default();
         registry.register(launcher.manifest());
         registry.register(clipboard.manifest());
@@ -271,6 +312,7 @@ impl PluginManager {
             settings,
             system,
             shortcuts,
+            storage_root,
         };
         manager.load_plugins();
         let _ = manager.activate_plugin(PluginId::System);
@@ -285,7 +327,7 @@ impl PluginManager {
         match plugin {
             PluginId::Json if self.json.is_none() => {
                 let mut instance = JsonPlugin::load(
-                    PluginStorage::for_plugin(PluginId::Json),
+                    Self::storage_for(&self.storage_root, PluginId::Json),
                     locale,
                     self.on_event.clone(),
                     window,
@@ -297,7 +339,7 @@ impl PluginManager {
             }
             PluginId::Yaml if self.yaml.is_none() => {
                 let mut instance = YamlPlugin::load(
-                    PluginStorage::for_plugin(PluginId::Yaml),
+                    Self::storage_for(&self.storage_root, PluginId::Yaml),
                     locale,
                     self.on_event.clone(),
                     window,
@@ -309,7 +351,7 @@ impl PluginManager {
             }
             PluginId::Markdown if self.markdown.is_none() => {
                 let mut instance = MarkdownPlugin::load(
-                    PluginStorage::for_plugin(PluginId::Markdown),
+                    Self::storage_for(&self.storage_root, PluginId::Markdown),
                     locale,
                     self.on_event.clone(),
                     self.external_open_guard.clone(),
@@ -322,7 +364,7 @@ impl PluginManager {
             }
             PluginId::Translate if self.translate.is_none() => {
                 let mut instance = TranslatePlugin::load(
-                    PluginStorage::for_plugin(PluginId::Translate),
+                    Self::storage_for(&self.storage_root, PluginId::Translate),
                     locale,
                     self.on_event.clone(),
                     window,
@@ -852,7 +894,12 @@ impl PluginManager {
                     vec![HostEffect::ResizePanel(self.system.panel_size())]
                 }
                 crate::plugin::system::SystemChange::LaunchAtLogin(enabled) => {
-                    let result = crate::platform::set_launch_at_login(*enabled);
+                    // Isolated (test) loads must not touch the real login item.
+                    let result = if self.storage_root.is_some() {
+                        Ok(())
+                    } else {
+                        crate::platform::set_launch_at_login(*enabled)
+                    };
                     if result.is_ok() {
                         self.system.apply(*change);
                     }
@@ -888,13 +935,16 @@ impl PluginManager {
     }
 
     fn save_system_preferences(&self) {
-        crate::state::Preferences {
+        let preferences = crate::state::Preferences {
             theme: self.system.theme(),
             accent_color: self.system.accent_color(),
             locale: self.system.locale(),
             panel_size: self.system.panel_size(),
+        };
+        match &self.storage_root {
+            Some(root) => preferences.save_to(&root.join("preferences.conf")),
+            None => preferences.save(),
         }
-        .save();
     }
 
     pub fn active_focus_handle(&self, cx: &App) -> Option<FocusHandle> {

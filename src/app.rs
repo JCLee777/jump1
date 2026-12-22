@@ -70,6 +70,9 @@ pub(crate) struct Jump1Shell {
     previous_application: Option<platform::ApplicationTarget>,
     external_open_guard: ExternalOpenGuard,
     panel_activated_at: Option<Instant>,
+    /// Test isolation: no global shortcuts, clipboard polling, app discovery,
+    /// or update checks, and storage rooted in a temporary directory.
+    isolated: bool,
 }
 
 struct MainWindowDragState {
@@ -93,7 +96,29 @@ impl Jump1Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let preferences = Preferences::load();
+        Self::new_inner(previous_application, None, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(
+        storage_root: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_inner(None, Some(storage_root), window, cx)
+    }
+
+    fn new_inner(
+        previous_application: Option<platform::ApplicationTarget>,
+        storage_root: Option<std::path::PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let isolated = storage_root.is_some();
+        let preferences = match &storage_root {
+            Some(root) => Preferences::load_from(&root.join("preferences.conf")),
+            None => Preferences::load(),
+        };
         let external_open_guard = ExternalOpenGuard::default();
         let i18n = I18n::new(preferences.locale);
         let input = cx.new(|cx| {
@@ -535,7 +560,8 @@ impl Jump1Shell {
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.external_open_guard.clear();
-                if this.plugins.active() == PluginId::Launcher
+                if !this.isolated
+                    && this.plugins.active() == PluginId::Launcher
                     && this.plugins.launcher().suggest
                     && this
                         .plugins
@@ -553,6 +579,8 @@ impl Jump1Shell {
                     }
                 }
                 cx.notify();
+            } else if this.isolated {
+                // Headless tests keep the panel visible; focus loss is not a hide signal.
             } else if this.external_open_guard.should_preserve_panel() {
                 // A link opened an external app; keep the launcher visible while focus moves.
             } else if this
@@ -576,14 +604,28 @@ impl Jump1Shell {
                 shell.handle_plugin_event(event, window, cx);
             });
         });
-        let mut plugins = PluginManager::load(
-            preferences,
-            plugin_event_handler,
-            external_open_guard.clone(),
-            window,
-            cx,
-        );
-        let global_shortcuts = GlobalShortcuts::register(plugins.shortcuts().bindings()).ok();
+        let mut plugins = match storage_root {
+            Some(root) => PluginManager::load_isolated(
+                preferences,
+                plugin_event_handler,
+                external_open_guard.clone(),
+                root,
+                window,
+                cx,
+            ),
+            None => PluginManager::load(
+                preferences,
+                plugin_event_handler,
+                external_open_guard.clone(),
+                window,
+                cx,
+            ),
+        };
+        let global_shortcuts = if isolated {
+            None
+        } else {
+            GlobalShortcuts::register(plugins.shortcuts().bindings()).ok()
+        };
         if let Some(shortcuts) = global_shortcuts.as_ref() {
             let launcher_id = shortcuts.launcher_id();
             let shortcut_actions = shortcuts.actions();
@@ -631,97 +673,101 @@ impl Jump1Shell {
 
         window.focus(&input.focus_handle(cx), cx);
 
-        if let Some(item) = cx.read_from_clipboard() {
+        if !isolated && let Some(item) = cx.read_from_clipboard() {
             plugins.refresh_suggestions(Some(&item));
             plugins.capture_clipboard(item);
         }
 
-        let scan = cx
-            .background_executor()
-            .spawn(async { platform::discover_apps() });
-        cx.spawn(async move |this, cx| {
-            let apps = scan.await;
-            let _ = this.update(cx, |shell, cx| {
-                shell.plugins.set_apps(apps);
-                cx.notify();
-            });
-        })
-        .detach();
-
-        let (app_change_tx, mut app_change_rx) = futures::channel::mpsc::unbounded::<()>();
-        platform::watch_installed_apps(move || {
-            let _ = app_change_tx.unbounded_send(());
-        });
-        cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-
-            while app_change_rx.next().await.is_some() {
-                while app_change_rx.try_recv().is_ok() {}
-                let apps = cx
-                    .background_executor()
-                    .spawn(async { platform::discover_apps() })
-                    .await;
-                let Ok(()) = this.update(cx, |shell, cx| {
+        if !isolated {
+            let scan = cx
+                .background_executor()
+                .spawn(async { platform::discover_apps() });
+            cx.spawn(async move |this, cx| {
+                let apps = scan.await;
+                let _ = this.update(cx, |shell, cx| {
                     shell.plugins.set_apps(apps);
-                    if shell.plugins.active() == PluginId::Launcher {
-                        let count = shell.plugins.results().len();
-                        if count == 0 {
-                            shell.selected = 0;
-                        } else if shell.selected >= count {
-                            shell.selected = count - 1;
-                        }
-                    }
                     cx.notify();
-                }) else {
-                    break;
-                };
-            }
-        })
-        .detach();
+                });
+            })
+            .detach();
 
-        let timer = cx.background_executor().clone();
-        cx.spawn(async move |this, cx| {
-            loop {
-                timer.timer(Duration::from_millis(700)).await;
-                let Ok(()) = main_window_handle.update(cx, |_, window, cx| {
-                    let _ = this.update(cx, |shell, cx| {
-                        if let Some(target) = platform::frontmost_application() {
-                            shell.previous_application = Some(target);
+            let (app_change_tx, mut app_change_rx) = futures::channel::mpsc::unbounded::<()>();
+            platform::watch_installed_apps(move || {
+                let _ = app_change_tx.unbounded_send(());
+            });
+            cx.spawn(async move |this, cx| {
+                use futures::StreamExt as _;
+
+                while app_change_rx.next().await.is_some() {
+                    while app_change_rx.try_recv().is_ok() {}
+                    let apps = cx
+                        .background_executor()
+                        .spawn(async { platform::discover_apps() })
+                        .await;
+                    let Ok(()) = this.update(cx, |shell, cx| {
+                        shell.plugins.set_apps(apps);
+                        if shell.plugins.active() == PluginId::Launcher {
+                            let count = shell.plugins.results().len();
+                            if count == 0 {
+                                shell.selected = 0;
+                            } else if shell.selected >= count {
+                                shell.selected = count - 1;
+                            }
                         }
-                        if !shell.plugins.should_read_clipboard() {
-                            return;
-                        }
-                        let item = cx.read_from_clipboard();
-                        let suggestions_changed = shell.plugins.refresh_suggestions(item.as_ref());
-                        let changed =
-                            item.is_some_and(|item| shell.plugins.capture_clipboard(item));
-                        if changed && matches!(shell.action_target, Some(MenuTarget::Clipboard(_)))
-                        {
-                            shell.close_actions(window, cx);
-                        }
-                        if (changed && shell.plugins.active() == PluginId::Clipboard)
-                            || (suggestions_changed
-                                && shell.plugins.active() == PluginId::Launcher
-                                && shell.plugins.launcher().query().trim().is_empty())
-                        {
-                            shell.selected = 0;
-                            shell.scroll_to_result(0);
-                            shell.plugins.update_clipboard_preview(0);
-                            cx.notify();
-                        }
-                    });
-                }) else {
-                    break;
-                };
-            }
-        })
-        .detach();
+                        cx.notify();
+                    }) else {
+                        break;
+                    };
+                }
+            })
+            .detach();
+
+            let timer = cx.background_executor().clone();
+            cx.spawn(async move |this, cx| {
+                loop {
+                    timer.timer(Duration::from_millis(700)).await;
+                    let Ok(()) = main_window_handle.update(cx, |_, window, cx| {
+                        let _ = this.update(cx, |shell, cx| {
+                            if let Some(target) = platform::frontmost_application() {
+                                shell.previous_application = Some(target);
+                            }
+                            if !shell.plugins.should_read_clipboard() {
+                                return;
+                            }
+                            let item = cx.read_from_clipboard();
+                            let suggestions_changed =
+                                shell.plugins.refresh_suggestions(item.as_ref());
+                            let changed =
+                                item.is_some_and(|item| shell.plugins.capture_clipboard(item));
+                            if changed
+                                && matches!(shell.action_target, Some(MenuTarget::Clipboard(_)))
+                            {
+                                shell.close_actions(window, cx);
+                            }
+                            if (changed && shell.plugins.active() == PluginId::Clipboard)
+                                || (suggestions_changed
+                                    && shell.plugins.active() == PluginId::Launcher
+                                    && shell.plugins.launcher().query().trim().is_empty())
+                            {
+                                shell.selected = 0;
+                                shell.scroll_to_result(0);
+                                shell.plugins.update_clipboard_preview(0);
+                                cx.notify();
+                            }
+                        });
+                    }) else {
+                        break;
+                    };
+                }
+            })
+            .detach();
+        }
 
         #[cfg(any(
             target_os = "macos",
             all(target_os = "windows", target_arch = "x86_64")
         ))]
-        {
+        if !isolated {
             let timer = cx.background_executor().clone();
             cx.spawn(async move |this, cx| {
                 timer.timer(Duration::from_secs(5)).await;
@@ -770,7 +816,38 @@ impl Jump1Shell {
             previous_application,
             external_open_guard,
             panel_activated_at: None,
+            isolated,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selected_index(&self) -> usize {
+        self.selected
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_plugin(&self) -> PluginId {
+        self.plugins.active()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn launcher_query(&self) -> &str {
+        self.plugins.launcher().query()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn result_count(&self) -> usize {
+        self.plugins.results().len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn plugins(&self) -> &PluginManager {
+        &self.plugins
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_apps(&mut self, apps: Vec<crate::plugin::protocol::ApplicationEntry>) {
+        self.plugins.set_apps(apps);
     }
 
     fn action_key(key: &Keystroke) -> bool {
@@ -1544,7 +1621,12 @@ impl Jump1Shell {
         self.recording_shortcut = None;
         self.editing_shortcut_query = None;
         self.plugins.open(plugin, Some(window), cx);
-        let item = cx.read_from_clipboard();
+        // Isolated (test) shells never read the real clipboard.
+        let item = if self.isolated {
+            None
+        } else {
+            cx.read_from_clipboard()
+        };
         if plugin == PluginId::Launcher {
             self.plugins.refresh_suggestions(item.as_ref());
         }

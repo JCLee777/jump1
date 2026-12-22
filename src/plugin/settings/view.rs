@@ -224,14 +224,17 @@ pub fn render(
                                                 [
                                                     (
                                                         ThemeChoice::System,
+                                                        "theme-system",
                                                         i18n.text(Message::ThemeSystem),
                                                     ),
                                                     (
                                                         ThemeChoice::Light,
+                                                        "theme-light",
                                                         i18n.text(Message::ThemeLight),
                                                     ),
                                                     (
                                                         ThemeChoice::Dark,
+                                                        "theme-dark",
                                                         i18n.text(Message::ThemeDark),
                                                     ),
                                                 ],
@@ -252,10 +255,12 @@ pub fn render(
                                                 [
                                                     (
                                                         Locale::ZhCn,
+                                                        "language-zh-cn",
                                                         i18n.text(Message::LanguageChinese),
                                                     ),
                                                     (
                                                         Locale::EnUs,
+                                                        "language-en-us",
                                                         i18n.text(Message::LanguageEnglish),
                                                     ),
                                                 ],
@@ -269,18 +274,22 @@ pub fn render(
                                                 [
                                                     (
                                                         PanelSizePreset::Small,
+                                                        "panel-size-small",
                                                         i18n.text(Message::PanelSizeSmall),
                                                     ),
                                                     (
                                                         PanelSizePreset::Medium,
+                                                        "panel-size-medium",
                                                         i18n.text(Message::PanelSizeMedium),
                                                     ),
                                                     (
                                                         PanelSizePreset::Large,
+                                                        "panel-size-large",
                                                         i18n.text(Message::PanelSizeLarge),
                                                     ),
                                                     (
                                                         PanelSizePreset::Custom,
+                                                        "panel-size-custom",
                                                         i18n.text(Message::PanelSizeCustom),
                                                     ),
                                                 ],
@@ -768,7 +777,7 @@ fn content_heading(
 
 fn setting_row<T: Copy + Eq + 'static, const N: usize>(
     title: &'static str,
-    options: [(T, &'static str); N],
+    options: [(T, &'static str, &'static str); N],
     selected: T,
     on_change: &ChangeHandler,
     theme: &AppTheme,
@@ -840,6 +849,7 @@ fn accent_color_row(
                     let callback = on_change.clone();
                     div()
                         .id(format!("accent-color-{}", accent.key()))
+                        .test_support()
                         .size(theme.metrics.accent_swatch_hit_size)
                         .flex()
                         .items_center()
@@ -999,7 +1009,7 @@ fn boolean_setting_row(
 }
 
 fn segmented_options<T: Copy + Eq + 'static, const N: usize>(
-    options: [(T, &'static str); N],
+    options: [(T, &'static str, &'static str); N],
     selected: T,
     on_change: &ChangeHandler,
     theme: &AppTheme,
@@ -1007,10 +1017,10 @@ fn segmented_options<T: Copy + Eq + 'static, const N: usize>(
 where
     SettingsChange: From<T>,
 {
-    segmented_group(theme).children(options.into_iter().map(|(value, label)| {
+    segmented_group(theme).children(options.into_iter().map(|(value, id, label)| {
         let active = value == selected;
         let callback = on_change.clone();
-        segmented_item(label, label, active, theme, move |window, cx| {
+        segmented_item(id, label, active, theme, move |window, cx| {
             callback(SettingsChange::from(value), window, cx)
         })
     }))

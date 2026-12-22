@@ -223,6 +223,31 @@ impl JsonPage {
         self.editor.focus_handle(cx)
     }
 
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> &str {
+        &self.draft
+    }
+
+    #[cfg(test)]
+    pub(crate) fn compare_text(&self) -> &str {
+        &self.compare_draft
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_valid(&self) -> bool {
+        matches!(self.validation, Validation::Valid { .. })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_invalid(&self) -> bool {
+        matches!(self.validation, Validation::Invalid { .. })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn comparison(&self) -> Comparison {
+        self.comparison
+    }
+
     pub fn set_locale(&mut self, locale: Locale, cx: &mut Context<Self>) {
         self.locale = locale;
         cx.notify();
@@ -580,6 +605,8 @@ impl Render for JsonPage {
                 },
                 left_editor: &self.editor,
                 right_editor: &self.compare_editor,
+                left_editor_id: "json-editor",
+                right_editor_id: "json-compare-editor",
             },
             primary_actions,
             utility_actions,

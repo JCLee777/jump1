@@ -25,7 +25,7 @@ pub fn button(
     disabled: bool,
     theme: &AppTheme,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> AnyElement {
     let colors = theme.semantic.colors;
     let typography = &theme.semantic.typography;
     let accent = theme.materials.selection_accent;
@@ -65,6 +65,7 @@ pub fn button(
 
     div()
         .id(id.into())
+        .test_support()
         .h(theme.metrics.toolbar_button_height)
         .px(px(10.))
         .flex()
@@ -109,6 +110,7 @@ pub fn button(
             this.child(glyph(icon, theme.metrics.icon_sm, icon_color))
         })
         .child(label.into())
+        .into_any_element()
 }
 
 struct UiTooltip {
@@ -143,7 +145,7 @@ pub fn icon_button(
     disabled: bool,
     theme: &AppTheme,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> AnyElement {
     let colors = theme.semantic.colors;
     let accent = theme.materials.selection_accent;
     let accent_fg = theme.materials.selection_foreground;
@@ -173,6 +175,7 @@ pub fn icon_button(
 
     div()
         .id(id.into())
+        .test_support()
         .size(theme.metrics.toolbar_button_height)
         .flex()
         .items_center()
@@ -203,6 +206,7 @@ pub fn icon_button(
             })
         })
         .child(glyph(icon, theme.metrics.icon_sm, icon_color))
+        .into_any_element()
 }
 
 /// Native macOS NSSegmentedControl track.
@@ -223,7 +227,7 @@ pub fn segmented_item(
     selected: bool,
     theme: &AppTheme,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> AnyElement {
     let colors = theme.semantic.colors;
     let typography = &theme.semantic.typography;
     let selected_bg = theme.materials.selection_accent;
@@ -232,6 +236,7 @@ pub fn segmented_item(
 
     div()
         .id(id.into())
+        .test_support()
         .h(px(22.))
         .px(px(10.))
         .flex()
@@ -266,4 +271,5 @@ pub fn segmented_item(
         })
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(label.into())
+        .into_any_element()
 }

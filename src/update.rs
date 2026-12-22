@@ -37,6 +37,12 @@ pub struct ReleaseNotes {
 }
 
 impl ReleaseNotes {
+    #[cfg(test)]
+    pub(crate) fn from_markdown_for_test(markdown: &str) -> Self {
+        Self::from_markdown(markdown)
+    }
+
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     fn from_markdown(markdown: &str) -> Self {
         #[derive(Clone, Copy)]
         enum Section {

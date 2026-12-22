@@ -186,11 +186,13 @@ fn search_header(input: &Entity<InputState>, theme: &AppTheme) -> impl IntoEleme
                     colors.muted_foreground.opacity(0.85),
                 ))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .text_size(px(18.))
-                        .child(Input::new(input).appearance(false).w_full().bordered(false)),
+                    div().flex_1().min_w(px(0.)).text_size(px(18.)).child(
+                        Input::new(input)
+                            .id("launcher-search-input")
+                            .appearance(false)
+                            .w_full()
+                            .bordered(false),
+                    ),
                 ),
         )
 }
@@ -279,7 +281,7 @@ fn result_row(
         );
     }
 
-    row
+    row.test_support()
 }
 
 fn recent_section(

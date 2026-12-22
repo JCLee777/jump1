@@ -1,6 +1,6 @@
 //! Persisted application-wide preferences.
 
-use std::fs;
+use std::{fs, path::Path};
 
 use crate::{
     i18n::Locale,
@@ -19,14 +19,18 @@ pub struct Preferences {
 
 impl Preferences {
     pub fn load() -> Self {
+        match platform::preferences_path() {
+            Some(path) => Self::load_from(&path),
+            None => Self::load_from(Path::new("")),
+        }
+    }
+
+    pub(crate) fn load_from(path: &Path) -> Self {
         let mut preferences = Self {
             theme: ThemeChoice::System,
             accent_color: AccentColor::Blue,
             locale: Locale::from_environment(),
             panel_size: PanelSize::default(),
-        };
-        let Some(path) = platform::preferences_path() else {
-            return preferences;
         };
         let Ok(contents) = fs::read_to_string(path) else {
             return preferences;
@@ -72,6 +76,10 @@ impl Preferences {
         let Some(path) = platform::preferences_path() else {
             return;
         };
+        self.save_to(&path);
+    }
+
+    pub(crate) fn save_to(self, path: &Path) {
         let Some(parent) = path.parent() else { return };
         if fs::create_dir_all(parent).is_err() {
             return;
@@ -98,7 +106,7 @@ impl Preferences {
             ),
         )
         .is_err()
-            || fs::rename(&temporary, &path).is_err()
+            || fs::rename(&temporary, path).is_err()
         {
             let _ = fs::remove_file(temporary);
         }

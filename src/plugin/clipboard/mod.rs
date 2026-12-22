@@ -712,6 +712,11 @@ impl ClipboardPlugin {
     pub fn set_query(&mut self, query: String) {
         self.query = query;
     }
+    #[cfg(test)]
+    pub(crate) fn query(&self) -> &str {
+        &self.query
+    }
+
     pub fn clear_query(&mut self) {
         self.query.clear();
         self.close_preview();
