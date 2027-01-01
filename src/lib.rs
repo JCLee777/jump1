@@ -9,6 +9,7 @@ mod icon;
 mod network;
 mod platform;
 mod plugin;
+mod qrcode;
 mod state;
 mod text_search;
 mod theme;

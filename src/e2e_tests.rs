@@ -850,3 +850,138 @@ fn web_search_engines_persistence_and_match() {
     let _result = match_web_search(&query, &reloaded).expect("prefix matches an engine");
     assert!(first.build_url("rust gpui").contains("rust"));
 }
+
+#[gpui_kit::test]
+async fn home_suggestions_decode_qr_image_and_copy(cx: &mut TestAppContext) {
+    use crate::plugin::protocol::Suggestion;
+
+    let root = TempRoot::new("home-qr-suggestion");
+    let (handle, shell) = open_shell(cx, root.path());
+    let png = crate::qrcode::render_test_qr_png("https://jump1.dev/welcome", 4, false, false);
+    let item = gpui_kit::ClipboardItem::new_image(&gpui_kit::Image::from_bytes(
+        gpui_kit::ImageFormat::Png,
+        png,
+    ));
+    cx.update(|cx| {
+        cx.write_to_clipboard(item.clone());
+        shell.update(cx, |shell, cx| {
+            assert!(shell.refresh_suggestions_for_test(Some(&item), cx));
+        });
+    });
+    cx.background_executor.run_until_parked();
+
+    let rows = shell_state(cx, &shell, |shell| shell.plugins().results());
+    let qr_open = rows
+        .iter()
+        .find(|r| matches!(r.title, ResultTitle::Suggestion(Suggestion::QrOpenUrl)))
+        .expect("expected QrOpenUrl suggestion");
+    assert!(
+        matches!(
+            &qr_open.detail,
+            crate::plugin::protocol::ResultDetail::Literal(text) if text == "https://jump1.dev/welcome"
+        ),
+        "expected decoded QR preview in QrOpenUrl detail: {:?}",
+        qr_open.detail
+    );
+    let qr_copy = rows
+        .iter()
+        .find(|r| matches!(r.title, ResultTitle::Suggestion(Suggestion::QrCopy)))
+        .expect("expected QrCopy suggestion");
+    assert!(
+        matches!(
+            &qr_copy.detail,
+            crate::plugin::protocol::ResultDetail::Literal(text) if text == "https://jump1.dev/welcome"
+        ),
+        "expected decoded QR preview in QrCopy detail: {:?}",
+        qr_copy.detail
+    );
+
+    // Move to QrCopy (second suggestion row) and press Enter to copy decoded text.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("down", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("https://jump1.dev/welcome"));
+}
+
+#[gpui_kit::test]
+async fn clipboard_menu_scans_qr_image_and_copies_text(cx: &mut TestAppContext) {
+    let root = TempRoot::new("clipboard-qr-scan");
+    {
+        let storage = PluginStorage::for_test(root.path().join("plugins").join("clipboard"));
+        let mut plugin = ClipboardPlugin::load(Some(storage));
+        let png = crate::qrcode::render_test_qr_png("jump1-qr-clipboard", 4, false, false);
+        let item = gpui_kit::ClipboardItem::new_image(&gpui_kit::Image::from_bytes(
+            gpui_kit::ImageFormat::Png,
+            png,
+        ));
+        assert!(plugin.capture(item));
+    }
+    let (handle, shell) = open_shell(cx, root.path());
+    open_plugin(cx, handle, "clipboard");
+
+    // Open Ctrl/Cmd+K menu on the QR image entry, move to ScanQr (4th item), and run it.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("ctrl-k", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("down", cx);
+        window.press("down", cx);
+        window.press("down", cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.background_executor.run_until_parked();
+
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("jump1-qr-clipboard"));
+    let (status, locale) = shell_state(cx, &shell, |shell| {
+        (
+            shell.status_text().map(str::to_owned),
+            shell.plugins().system().locale(),
+        )
+    });
+    let expected_status = I18n::new(locale).text(Message::QrCopied);
+    assert_eq!(status.as_deref(), Some(expected_status));
+}
+
+#[gpui_kit::test]
+fn selection_wraps_around_at_list_boundaries(cx: &mut TestAppContext) {
+    let root = TempRoot::new("wrap-selection");
+    let (handle, shell) = open_shell(cx, root.path());
+
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let count = shell_state(cx, &shell, |shell| shell.result_count());
+    assert!(count >= 2);
+    assert_eq!(shell_state(cx, &shell, |shell| shell.selected_index()), 0);
+
+    // Pressing Up at index 0 wraps to the last item.
+    cx.update_window(handle, |_, window, cx| {
+        window.press("up", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(
+        shell_state(cx, &shell, |shell| shell.selected_index()),
+        count - 1
+    );
+
+    // Pressing Down at the last item wraps back to index 0.
+    cx.update_window(handle, |_, window, cx| {
+        window.press("down", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(shell_state(cx, &shell, |shell| shell.selected_index()), 0);
+}

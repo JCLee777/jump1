@@ -9,6 +9,18 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.43] - 2027-01-01
+
+### 简体中文
+
+- 新增本地二维码识别能力：主页剪贴板建议会自动异步识别剪贴板图片及单个图片文件中的二维码，直接预览识别结果并提供打开链接与复制内容操作；剪贴板历史中的图片条目也可通过 `⌘K` / `Ctrl+K` 菜单一键识别并复制二维码内容。
+- 优化列表键盘导航：主页、剪贴板与操作菜单的上下方向键支持首尾循环跳转；修复主页存在「最近使用」网格时小屏下按方向键选中项未滚入可视区域的问题。
+
+### English
+
+- Added local QR code decoding: home clipboard suggestions now asynchronously scan clipboard images and single image files for QR codes, previewing the decoded payload inline with one-key open-link and copy actions; image entries in clipboard history can also be scanned via the `⌘K` / `Ctrl+K` action menu.
+- Improved list keyboard navigation: up/down arrow keys now wrap around at the top and bottom in the launcher, clipboard, and action menu; fixed an issue where selecting items on compact screens with Recent Applications visible failed to scroll the active item into view.
+
 ## [0.1.42] - 2026-12-18
 
 ### 简体中文

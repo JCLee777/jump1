@@ -1,39 +1,70 @@
 //! Local clipboard suggestions. Keep the clipboard payload out of rendered rows.
-use crate::plugin::{
-    PluginId,
-    codec::engine::{self, CodecDirection},
-    protocol::{CommandAction, ResultDetail, ResultKind, ResultTitle, SearchResult, Suggestion},
+use std::{
+    collections::hash_map::DefaultHasher,
+    hash::{Hash, Hasher},
+};
+
+use crate::{
+    plugin::{
+        PluginId,
+        codec::engine::{self, CodecDirection},
+        protocol::{
+            CommandAction, ResultDetail, ResultKind, ResultTitle, SearchResult, Suggestion,
+        },
+    },
+    qrcode::{self, QrScanSource},
 };
 use gpui_kit::{ClipboardEntry, ClipboardItem};
 
 const LIMIT: usize = 64 * 1024;
+
+#[derive(Clone, Debug)]
+pub struct QrScanJob {
+    pub revision: u64,
+    pub source: QrScanSource,
+}
 
 #[derive(Default, PartialEq)]
 enum Source {
     #[default]
     Empty,
     Text(String),
-    Image,
+    Image(u64),
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    bytes.len().hash(&mut hasher);
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Source {
-    fn read(item: Option<&ClipboardItem>) -> Self {
-        let Some(item) = item else { return Self::Empty };
+    fn read(item: Option<&ClipboardItem>) -> (Self, Option<QrScanSource>) {
+        let Some(item) = item else {
+            return (Self::Empty, None);
+        };
         if let Some(paths) = item.entries().iter().find_map(|entry| match entry {
             ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
             _ => None,
         }) {
             return match paths {
-                [path] => Self::Text(path.display().to_string()),
-                _ => Self::Empty,
+                [path] => {
+                    let qr = qrcode::is_supported_image_path(path)
+                        .then(|| QrScanSource::Path(path.clone()));
+                    (Self::Text(path.display().to_string()), qr)
+                }
+                _ => (Self::Empty, None),
             };
         }
-        if item
-            .entries()
-            .iter()
-            .any(|entry| matches!(entry, ClipboardEntry::Image(_)))
-        {
-            return Self::Image;
+        if let Some(image) = item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::Image(image) => Some(image),
+            _ => None,
+        }) {
+            let bytes = image.bytes();
+            let qr = (bytes.len() <= qrcode::MAX_AUTO_DECODE_BYTES)
+                .then(|| QrScanSource::Bytes(bytes.to_vec()));
+            return (Self::Image(hash_bytes(bytes)), qr);
         }
         if item
             .entries()
@@ -45,11 +76,13 @@ impl Source {
             .sum::<usize>()
             > LIMIT
         {
-            return Self::Empty;
+            return (Self::Empty, None);
         }
-        item.text()
+        let source = item
+            .text()
             .filter(|s| s.len() <= LIMIT && !s.trim().is_empty())
-            .map_or(Self::Empty, Self::Text)
+            .map_or(Self::Empty, Self::Text);
+        (source, None)
     }
 }
 
@@ -58,31 +91,83 @@ pub struct Suggestions {
     source: Source,
     revision: u64,
     actions: Vec<Suggestion>,
+    qr_codes: Vec<String>,
+    pending_qr: Option<QrScanJob>,
 }
 
 impl Suggestions {
     pub fn update(&mut self, item: Option<&ClipboardItem>) -> bool {
-        let source = Source::read(item);
+        let (source, qr_source) = Source::read(item);
         if source == self.source {
             return false;
         }
         self.revision = self.revision.wrapping_add(1);
         self.source = source;
+        self.qr_codes.clear();
+        self.pending_qr = qr_source.map(|source| QrScanJob {
+            revision: self.revision,
+            source,
+        });
         self.actions = match &self.source {
             Source::Empty => vec![],
-            Source::Image => vec![Suggestion::Image],
+            Source::Image(_) => vec![Suggestion::Image],
             Source::Text(text) => detect(text.trim()),
         };
         true
     }
 
+    pub fn take_qr_job(&mut self) -> Option<QrScanJob> {
+        self.pending_qr.take()
+    }
+
+    pub fn apply_qr_result(&mut self, revision: u64, decoded: Vec<String>) -> bool {
+        if revision != self.revision || decoded.is_empty() {
+            return false;
+        }
+        let mut qr_actions = Vec::new();
+        if decoded.len() == 1 && qrcode::is_safe_http_url(&decoded[0]) {
+            qr_actions.push(Suggestion::QrOpenUrl);
+        }
+        qr_actions.push(Suggestion::QrCopy);
+        self.qr_codes = decoded;
+        self.actions
+            .retain(|action| !matches!(action, Suggestion::QrOpenUrl | Suggestion::QrCopy));
+        for action in qr_actions.into_iter().rev() {
+            self.actions.insert(0, action);
+        }
+        true
+    }
+
+    fn qr_preview(&self) -> Option<String> {
+        if self.qr_codes.is_empty() {
+            return None;
+        }
+        let preview = self
+            .qr_codes
+            .iter()
+            .map(|code| code.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|code| !code.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        (!preview.is_empty()).then_some(preview)
+    }
+
     pub fn rows(&self) -> impl Iterator<Item = SearchResult> + '_ {
-        self.actions.iter().map(|&action| SearchResult {
-            kind: ResultKind::Suggestion,
-            title: ResultTitle::Suggestion(action),
-            detail: ResultDetail::Suggestion,
-            icon_path: None,
-            action: CommandAction::Suggestion(action, self.revision),
+        let qr_preview = self.qr_preview();
+        self.actions.iter().map(move |&action| {
+            let detail = match action {
+                Suggestion::QrOpenUrl | Suggestion::QrCopy => qr_preview
+                    .clone()
+                    .map_or(ResultDetail::Suggestion, ResultDetail::Literal),
+                _ => ResultDetail::Suggestion,
+            };
+            SearchResult {
+                kind: ResultKind::Suggestion,
+                title: ResultTitle::Suggestion(action),
+                detail,
+                icon_path: None,
+                action: CommandAction::Suggestion(action, self.revision),
+            }
         })
     }
 
@@ -93,17 +178,30 @@ impl Suggestions {
         if let Some(plugin) = action.plugin() {
             return Some(CommandAction::OpenPlugin(plugin));
         }
-        let Source::Text(text) = &self.source else {
-            return None;
-        };
-        let text = text.trim();
-        Some(match action {
-            Suggestion::Minify => CommandAction::CopyText(compact_json(text)),
-            Suggestion::Timestamp => super::instant::evaluate_timestamp(text)?.action,
-            Suggestion::Url => CommandAction::Url(text.to_owned()),
-            Suggestion::Reveal => CommandAction::RevealPath(super::resolve_local_path(text)?),
-            _ => return None,
-        })
+        match action {
+            Suggestion::QrOpenUrl => self
+                .qr_codes
+                .first()
+                .filter(|url| qrcode::is_safe_http_url(url))
+                .map(|url| CommandAction::Url(url.clone())),
+            Suggestion::QrCopy => (!self.qr_codes.is_empty())
+                .then(|| CommandAction::CopyText(self.qr_codes.join("\n"))),
+            _ => {
+                let Source::Text(text) = &self.source else {
+                    return None;
+                };
+                let text = text.trim();
+                Some(match action {
+                    Suggestion::Minify => CommandAction::CopyText(compact_json(text)),
+                    Suggestion::Timestamp => super::instant::evaluate_timestamp(text)?.action,
+                    Suggestion::Url => CommandAction::Url(text.to_owned()),
+                    Suggestion::Reveal => {
+                        CommandAction::RevealPath(super::resolve_local_path(text)?)
+                    }
+                    _ => return None,
+                })
+            }
+        }
     }
 }
 
@@ -147,14 +245,7 @@ fn detect(text: &str) -> Vec<Suggestion> {
     if text.starts_with(['{', '[']) && serde_json::from_str::<serde_json::Value>(text).is_ok() {
         return vec![Json, Minify];
     }
-    if !text.contains(char::is_whitespace)
-        && reqwest::Url::parse(text).is_ok_and(|url| {
-            matches!(url.scheme(), "https" | "http")
-                && url.has_host()
-                && url.username().is_empty()
-                && url.password().is_none()
-        })
-    {
+    if qrcode::is_safe_http_url(text) {
         return vec![Url];
     }
     if text.len() <= 4096
@@ -302,5 +393,43 @@ mod tests {
         }
         launcher.apply_setting("suggestions", "hide");
         assert_eq!(count(&launcher), 0);
+    }
+
+    #[test]
+    fn qr_suggestions_resolve_and_invalidate_on_clipboard_change() {
+        let mut suggestions = Suggestions::default();
+        let url_png = qrcode::render_test_qr_png("https://jump1.dev/qr", 4, false, false);
+        let item = ClipboardItem::new_image(&gpui_kit::Image::from_bytes(
+            gpui_kit::ImageFormat::Png,
+            url_png,
+        ));
+        assert!(suggestions.update(Some(&item)));
+        assert!(!suggestions.update(Some(&item)));
+        let job = suggestions.take_qr_job().expect("qr job queued");
+        let decoded = qrcode::decode_source(job.source);
+        assert!(suggestions.apply_qr_result(job.revision, decoded));
+        assert_eq!(suggestions.actions, [QrOpenUrl, QrCopy, Image]);
+        assert!(
+            matches!(suggestions.resolve(QrOpenUrl, job.revision), Some(CommandAction::Url(url)) if url == "https://jump1.dev/qr")
+        );
+        assert!(
+            matches!(suggestions.resolve(QrCopy, job.revision), Some(CommandAction::CopyText(text)) if text == "https://jump1.dev/qr")
+        );
+
+        let text_png = qrcode::render_test_qr_png("plain qr text", 4, false, false);
+        let next_item = ClipboardItem::new_image(&gpui_kit::Image::from_bytes(
+            gpui_kit::ImageFormat::Png,
+            text_png,
+        ));
+        assert!(suggestions.update(Some(&next_item)));
+        assert!(suggestions.resolve(QrCopy, job.revision).is_none());
+        let next_job = suggestions.take_qr_job().expect("next qr job queued");
+        assert!(!suggestions.apply_qr_result(job.revision, vec!["stale".into()]));
+        let decoded = qrcode::decode_source(next_job.source);
+        assert!(suggestions.apply_qr_result(next_job.revision, decoded));
+        assert_eq!(suggestions.actions, [QrCopy, Image]);
+        assert!(
+            matches!(suggestions.resolve(QrCopy, next_job.revision), Some(CommandAction::CopyText(text)) if text == "plain qr text")
+        );
     }
 }

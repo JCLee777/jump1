@@ -211,10 +211,12 @@ fn result_row(
     let title = i18n.result_title(&result.title);
     let detail = i18n.result_detail(&result.detail);
     let kind = i18n.result_kind(result.kind);
-    let compact = matches!(
-        result.kind,
-        ResultKind::Application | ResultKind::Suggestion
-    );
+    let compact = matches!(result.kind, ResultKind::Application)
+        || (result.kind == ResultKind::Suggestion
+            && matches!(
+                result.detail,
+                crate::plugin::protocol::ResultDetail::Suggestion
+            ));
     let action = result.action;
 
     let mut text = div()

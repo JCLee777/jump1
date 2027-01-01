@@ -62,6 +62,8 @@ impl I18n {
             (Locale::EnUs, Message::FavoriteEntry) => "Toggle favorite",
             (Locale::ZhCn, Message::PreviewEntry) => "显示或关闭预览",
             (Locale::EnUs, Message::PreviewEntry) => "Toggle preview",
+            (Locale::ZhCn, Message::ScanQrEntry) => "识别二维码",
+            (Locale::EnUs, Message::ScanQrEntry) => "Scan QR code",
             (Locale::ZhCn, Message::ProjectEditor) => "默认项目打开方式",
             (Locale::EnUs, Message::ProjectEditor) => "Default project editor",
             (Locale::ZhCn, Message::ProjectEditorHelp) => {
@@ -107,6 +109,8 @@ impl I18n {
             (Locale::ZhCn, Message::ClipboardSearchPlaceholder) => "搜索剪切板历史…",
             (Locale::ZhCn, Message::ClipboardEmpty) => "复制文本、图片或文件后会显示在这里",
             (Locale::ZhCn, Message::ClipboardCopied) => "已复制到剪切板",
+            (Locale::ZhCn, Message::QrCopied) => "已识别二维码并复制到剪切板",
+            (Locale::ZhCn, Message::QrNotFound) => "未识别到二维码",
             (Locale::ZhCn, Message::ClipboardKeyboardHint) => {
                 "→ 预览 · ↵ 粘贴 · ⌘K / Ctrl+K 操作 · Ctrl+D 固定 · Tab 切换列表 · Esc 返回"
             }
@@ -375,6 +379,8 @@ impl I18n {
             (Locale::EnUs, Message::ClipboardSearchPlaceholder) => "Search clipboard history…",
             (Locale::EnUs, Message::ClipboardEmpty) => "Copied text, images, and files appear here",
             (Locale::EnUs, Message::ClipboardCopied) => "Copied to clipboard",
+            (Locale::EnUs, Message::QrCopied) => "QR code copied to clipboard",
+            (Locale::EnUs, Message::QrNotFound) => "No QR code found",
             (Locale::EnUs, Message::ClipboardKeyboardHint) => {
                 "→ Preview · ↵ Paste · ⌘K / Ctrl+K Actions · Ctrl+D Pin · Tab Switch · Esc Back"
             }
@@ -686,6 +692,8 @@ impl I18n {
                     }
                     Suggestion::Url => ("用浏览器打开网址", "Open URL in browser"),
                     Suggestion::Reveal => ("在文件管理器中显示", "Reveal in file manager"),
+                    Suggestion::QrOpenUrl => ("打开二维码链接", "Open QR code link"),
+                    Suggestion::QrCopy => ("复制二维码内容", "Copy QR code text"),
                     Suggestion::Image => ("查看剪贴板图片历史", "Browse clipboard image history"),
                 };
                 if locale == Locale::ZhCn { zh } else { en }.into()
@@ -844,6 +852,7 @@ pub enum Message {
     PlainEntry,
     FavoriteEntry,
     PreviewEntry,
+    ScanQrEntry,
     ProjectEditor,
     ProjectEditorHelp,
     FileManager,
@@ -873,6 +882,8 @@ pub enum Message {
     ClipboardSearchPlaceholder,
     ClipboardEmpty,
     ClipboardCopied,
+    QrCopied,
+    QrNotFound,
     ClipboardKeyboardHint,
     ClipboardPreviewKeyboardHint,
     ClipboardPreviewMoreFiles,

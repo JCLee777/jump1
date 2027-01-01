@@ -543,6 +543,24 @@ impl crate::plugin::api::Plugin for ClipboardPlugin {
 }
 
 impl ClipboardPlugin {
+    pub fn qr_scan_source(&self, index: usize) -> Option<crate::qrcode::QrScanSource> {
+        use crate::qrcode::QrScanSource;
+        let entries = self.current_entries();
+        let entry = entries.get(index)?;
+        match &entry.content {
+            ClipboardContent::Image { payload, .. } => match payload {
+                ImagePayload::Disk(path) => Some(QrScanSource::Path(path.clone())),
+                ImagePayload::Inline(bytes) => Some(QrScanSource::Bytes(bytes.to_vec())),
+            },
+            ClipboardContent::Files(paths)
+                if paths.len() == 1 && crate::qrcode::is_supported_image_path(&paths[0]) =>
+            {
+                Some(QrScanSource::Path(paths[0].clone()))
+            }
+            _ => None,
+        }
+    }
+
     pub fn menu_actions(
         &self,
         index: usize,
@@ -565,6 +583,9 @@ impl ClipboardPlugin {
             (Message::FavoriteEntry, Favorite),
             (Message::PreviewEntry, Preview),
         ];
+        if self.qr_scan_source(index).is_some() {
+            actions.push((Message::ScanQrEntry, ScanQr));
+        }
         if matches!(entry.content, ClipboardContent::Text(_)) {
             actions.insert(1, (Message::PlainEntry, Plain));
             actions.extend([

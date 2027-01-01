@@ -10,6 +10,7 @@ pub mod web_search;
 
 pub use crate::plugin::protocol::{ApplicationEntry, CommandAction, ResultKind, SearchResult};
 pub use search::{resolve_local_path, search};
+pub use suggestions::QrScanJob;
 
 use crate::plugin::api::{Plugin, PluginKind, PluginManifest, PluginPermission};
 

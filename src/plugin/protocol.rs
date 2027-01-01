@@ -42,6 +42,7 @@ pub enum ClipboardAction {
     Plain,
     Favorite,
     Preview,
+    ScanQr,
     Import(PluginId),
 }
 
@@ -56,6 +57,8 @@ pub enum Suggestion {
     Timestamp,
     Url,
     Reveal,
+    QrOpenUrl,
+    QrCopy,
     Image,
 }
 

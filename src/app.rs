@@ -563,9 +563,7 @@ impl Jump1Shell {
                 if !this.isolated
                     && this.plugins.active() == PluginId::Launcher
                     && this.plugins.launcher().suggest
-                    && this
-                        .plugins
-                        .refresh_suggestions(cx.read_from_clipboard().as_ref())
+                    && this.refresh_suggestions(cx.read_from_clipboard().as_ref(), cx)
                     && this.plugins.launcher().query().is_empty()
                 {
                     this.selected = 0;
@@ -675,6 +673,9 @@ impl Jump1Shell {
 
         if !isolated && let Some(item) = cx.read_from_clipboard() {
             plugins.refresh_suggestions(Some(&item));
+            if let Some(job) = plugins.launcher_mut().suggestions.take_qr_job() {
+                Self::spawn_suggestion_qr_scan(job, cx);
+            }
             plugins.capture_clipboard(item);
         }
 
@@ -735,8 +736,7 @@ impl Jump1Shell {
                                 return;
                             }
                             let item = cx.read_from_clipboard();
-                            let suggestions_changed =
-                                shell.plugins.refresh_suggestions(item.as_ref());
+                            let suggestions_changed = shell.refresh_suggestions(item.as_ref(), cx);
                             let changed =
                                 item.is_some_and(|item| shell.plugins.capture_clipboard(item));
                             if changed
@@ -850,6 +850,61 @@ impl Jump1Shell {
         self.plugins.set_apps(apps);
     }
 
+    #[cfg(test)]
+    pub(crate) fn refresh_suggestions_for_test(
+        &mut self,
+        item: Option<&ClipboardItem>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.refresh_suggestions(item, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn status_text(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    fn refresh_suggestions(
+        &mut self,
+        item: Option<&ClipboardItem>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let changed = self.plugins.refresh_suggestions(item);
+        if let Some(job) = self.plugins.launcher_mut().suggestions.take_qr_job() {
+            Self::spawn_suggestion_qr_scan(job, cx);
+        }
+        changed
+    }
+
+    fn spawn_suggestion_qr_scan(job: crate::plugin::launcher::QrScanJob, cx: &mut Context<Self>) {
+        let scan = cx
+            .background_executor()
+            .spawn(async move { crate::qrcode::decode_source(job.source) });
+        cx.spawn(async move |this, cx| {
+            let decoded = scan.await;
+            if decoded.is_empty() {
+                return;
+            }
+            let _ = this.update(cx, |shell, cx| {
+                if shell
+                    .plugins
+                    .launcher_mut()
+                    .suggestions
+                    .apply_qr_result(job.revision, decoded)
+                {
+                    if shell.plugins.active() == PluginId::Launcher
+                        && shell.plugins.launcher().query().trim().is_empty()
+                    {
+                        shell.selected = 0;
+                        shell.scroll_to_result(0);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn action_key(key: &Keystroke) -> bool {
         key.key.eq_ignore_ascii_case("k")
             && (key.modifiers.platform || key.modifiers.control)
@@ -899,13 +954,14 @@ impl Jump1Shell {
         }
         match key.key.as_str() {
             "up" | "down" => {
-                let last = self.action_rows(cx).len().saturating_sub(1);
-                self.action_index = self
-                    .action_index
-                    .saturating_add_signed(if key.key == "up" { -1 } else { 1 })
-                    .min(last);
-                self.action_scroll.scroll_to_item(self.action_index);
-                cx.notify();
+                let count = self.action_rows(cx).len();
+                if count > 0 {
+                    let delta = if key.key == "up" { -1 } else { 1 };
+                    self.action_index =
+                        (self.action_index as isize + delta).rem_euclid(count as isize) as usize;
+                    self.action_scroll.scroll_to_item(self.action_index);
+                    cx.notify();
+                }
             }
             "enter" => {
                 if let Some(row) = self.action_rows(cx).into_iter().nth(self.action_index) {
@@ -972,10 +1028,32 @@ impl Jump1Shell {
         )
     }
 
+    fn launcher_scroll_index(&self, index: usize) -> usize {
+        let recent_count = self
+            .plugins
+            .results()
+            .iter()
+            .filter(|result| result.kind == crate::plugin::protocol::ResultKind::RecentApplication)
+            .count();
+        if recent_count == 0 {
+            index
+        } else if index < recent_count {
+            0
+        } else {
+            index - recent_count + 1
+        }
+    }
+
     fn scroll_to_result(&self, index: usize) {
         if self.plugins.active() == PluginId::Clipboard {
             self.clipboard_results_scroll
                 .scroll_to_item(index, ScrollStrategy::Nearest);
+        } else if self.plugins.active() == PluginId::Launcher {
+            let target = self.launcher_scroll_index(index);
+            if target == 0 {
+                self.results_scroll.set_offset(point(px(0.), px(0.)));
+            }
+            self.results_scroll.scroll_to_item(target);
         } else {
             self.results_scroll.scroll_to_item(index);
         }
@@ -986,7 +1064,7 @@ impl Jump1Shell {
         if count == 0 {
             return;
         }
-        self.selected = self.selected.saturating_add_signed(delta).min(count - 1);
+        self.selected = (self.selected as isize + delta).rem_euclid(count as isize) as usize;
         self.scroll_to_result(self.selected);
         if self.plugins.active() == PluginId::Clipboard {
             self.plugins.update_clipboard_preview(self.selected);
@@ -1307,6 +1385,29 @@ impl Jump1Shell {
                 Preview => {
                     self.handle_plugin_event(PluginEvent::ToggleClipboardPreview, window, cx)
                 }
+                ScanQr => {
+                    let Some(source) = self.plugins.clipboard().qr_scan_source(index) else {
+                        self.status = Some(self.i18n.text(Message::QrNotFound).into());
+                        cx.notify();
+                        return true;
+                    };
+                    let scan = cx
+                        .background_executor()
+                        .spawn(async move { crate::qrcode::decode_source(source) });
+                    cx.spawn(async move |this, cx| {
+                        let decoded = scan.await;
+                        let _ = this.update(cx, |shell, cx| {
+                            if decoded.is_empty() {
+                                shell.status = Some(shell.i18n.text(Message::QrNotFound).into());
+                            } else {
+                                shell.copy_clipboard_text(decoded.join("\n"), cx);
+                                shell.status = Some(shell.i18n.text(Message::QrCopied).into());
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
                 Import(plugin) => {
                     let text = self
                         .plugins
@@ -1346,7 +1447,7 @@ impl Jump1Shell {
         }
         if let CommandAction::Suggestion(kind, revision) = action {
             let item = cx.read_from_clipboard();
-            self.plugins.refresh_suggestions(item.as_ref());
+            self.refresh_suggestions(item.as_ref(), cx);
             let Some(resolved) = self.plugins.launcher().suggestions.resolve(kind, revision) else {
                 self.status = Some(self.i18n.text(Message::SuggestionUnavailable).into());
                 self.selected = 0;
@@ -1628,7 +1729,7 @@ impl Jump1Shell {
             cx.read_from_clipboard()
         };
         if plugin == PluginId::Launcher {
-            self.plugins.refresh_suggestions(item.as_ref());
+            self.refresh_suggestions(item.as_ref(), cx);
         }
         let clipboard_text = item.and_then(|item| item.text());
         self.plugins
