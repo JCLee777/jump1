@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.45] - 2027-01-01
+
+### 简体中文
+
+- 修复 macOS 测试环境下剪贴板端到端测试因读取系统剪贴板变更计数而偶发失败的问题，确保发布构建全量测试稳定通过。
+
+### English
+
+- Fixed clipboard end-to-end tests on macOS failing due to reading the host pasteboard change count during test seeding, ensuring reliable release test runs.
+
 ## [0.1.44] - 2027-01-01
 
 ### 简体中文

@@ -313,13 +313,15 @@ fn clipboard_history_persistence_roundtrip() {
     let storage = || Some(PluginStorage::for_test(root.path().join("clipboard")));
 
     let mut plugin = ClipboardPlugin::load(storage());
-    assert!(plugin.capture(gpui_kit::ClipboardItem::new_string(
+    assert!(plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(
         "jump1 e2e clipboard".into()
     )));
     // Capturing the same content again is a no-op, not a duplicate entry.
-    assert!(!plugin.capture(gpui_kit::ClipboardItem::new_string(
-        "jump1 e2e clipboard".into()
-    )));
+    assert!(
+        !plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(
+            "jump1 e2e clipboard".into()
+        ))
+    );
     drop(plugin);
 
     let reloaded = ClipboardPlugin::load(storage());
@@ -499,7 +501,7 @@ fn clipboard_page_filter_and_sort_toggle(cx: &mut TestAppContext) {
         let storage = PluginStorage::for_test(root.path().join("plugins").join("clipboard"));
         let mut plugin = ClipboardPlugin::load(Some(storage));
         for text in ["alpha note", "beta note", "alpha again"] {
-            assert!(plugin.capture(gpui_kit::ClipboardItem::new_string(text.into())));
+            assert!(plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(text.into())));
         }
     }
     let (handle, shell) = open_shell(cx, root.path());
@@ -769,7 +771,7 @@ fn clipboard_favorite_then_favorites_filter(cx: &mut TestAppContext) {
         let storage = PluginStorage::for_test(root.path().join("plugins").join("clipboard"));
         let mut plugin = ClipboardPlugin::load(Some(storage));
         for text in ["keep me", "other entry"] {
-            assert!(plugin.capture(gpui_kit::ClipboardItem::new_string(text.into())));
+            assert!(plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(text.into())));
         }
     }
     let (handle, shell) = open_shell(cx, root.path());
@@ -919,7 +921,7 @@ async fn clipboard_menu_scans_qr_image_and_copies_text(cx: &mut TestAppContext) 
             gpui_kit::ImageFormat::Png,
             png,
         ));
-        assert!(plugin.capture(item));
+        assert!(plugin.capture_for_test(item));
     }
     let (handle, shell) = open_shell(cx, root.path());
     open_plugin(cx, handle, "clipboard");

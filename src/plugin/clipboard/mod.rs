@@ -941,8 +941,7 @@ impl ClipboardPlugin {
 
     #[cfg(test)]
     pub fn capture_for_test(&mut self, item: ClipboardItem) -> bool {
-        self.last_native_change_count = None;
-        self.capture(item)
+        self.capture_with_native(item, None, None)
     }
 
     pub fn capture(&mut self, item: ClipboardItem) -> bool {
@@ -958,6 +957,15 @@ impl ClipboardPlugin {
         }
         let native = platform::read_native_clipboard();
         self.last_native_change_count = change_count;
+        self.capture_with_native(item, change_count, native)
+    }
+
+    fn capture_with_native(
+        &mut self,
+        item: ClipboardItem,
+        change_count: Option<isize>,
+        native: Option<NativeClipboard>,
+    ) -> bool {
         let blobs_dir = self.storage.as_ref().map(|s| s.root().join("blobs"));
         let Some(content) = content_from_item(item, blobs_dir.as_deref()) else {
             self.persist_if_dirty();
