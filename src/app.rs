@@ -70,6 +70,7 @@ pub(crate) struct Jump1Shell {
     previous_application: Option<platform::ApplicationTarget>,
     external_open_guard: ExternalOpenGuard,
     panel_activated_at: Option<Instant>,
+    pending_in_app_paste: Option<FocusHandle>,
     /// Test isolation: no global shortcuts, clipboard polling, app discovery,
     /// or update checks, and storage rooted in a temporary directory.
     isolated: bool,
@@ -88,6 +89,7 @@ impl Render for MainWindowDragState {
 enum MenuTarget {
     Launcher(SearchResult),
     Clipboard(usize),
+    ClipboardPicker(Option<FocusHandle>),
 }
 
 impl Jump1Shell {
@@ -253,6 +255,18 @@ impl Jump1Shell {
                     }
                     if shell.action_target.is_some() {
                         return shell.handle_action_key(&event.keystroke, window, cx);
+                    }
+                    if shell.recording_shortcut.is_none()
+                        && Self::clipboard_picker_key(&event.keystroke)
+                        && window.focused(cx).is_some()
+                        && !shell
+                            .plugins
+                            .clipboard()
+                            .picker_items("", &shell.i18n)
+                            .is_empty()
+                    {
+                        shell.open_clipboard_picker(window, cx);
+                        return true;
                     }
                     if shell.plugins.active() == PluginId::Clipboard
                         && event.keystroke.key.eq_ignore_ascii_case("d")
@@ -816,6 +830,7 @@ impl Jump1Shell {
             previous_application,
             external_open_guard,
             panel_activated_at: None,
+            pending_in_app_paste: None,
             isolated,
         }
     }
@@ -912,11 +927,38 @@ impl Jump1Shell {
             && !key.modifiers.shift
     }
 
+    fn clipboard_picker_key(key: &Keystroke) -> bool {
+        key.key.eq_ignore_ascii_case("v")
+            && (key.modifiers.platform || key.modifiers.control)
+            && !key.modifiers.alt
+            && !key.modifiers.shift
+    }
+
+    fn open_clipboard_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous_focus = window.focused(cx);
+        self.action_target = Some(MenuTarget::ClipboardPicker(previous_focus));
+        self.action_index = 0;
+        self.action_scroll.scroll_to_item(0);
+        self.action_input.update(cx, |input, cx| {
+            input.set_placeholder(
+                self.i18n.text(Message::ClipboardPickerPlaceholder),
+                window,
+                cx,
+            );
+            input.set_value("", window, cx);
+        });
+        window.focus(&self.action_input.focus_handle(cx), cx);
+        cx.notify();
+    }
+
     fn action_rows(&self, cx: &App) -> Vec<SearchResult> {
         let Some(target) = &self.action_target else {
             return vec![];
         };
         let filter = self.action_input.read(cx).value().trim().to_lowercase();
+        if matches!(target, MenuTarget::ClipboardPicker(_)) {
+            return self.plugins.clipboard().picker_items(&filter, &self.i18n);
+        }
         match target {
             MenuTarget::Launcher(result) => {
                 self.plugins.launcher().projects.actions(result, &self.i18n)
@@ -924,6 +966,7 @@ impl Jump1Shell {
             MenuTarget::Clipboard(index) => {
                 self.plugins.clipboard().menu_actions(*index, &self.i18n)
             }
+            MenuTarget::ClipboardPicker(_) => unreachable!(),
         }
         .into_iter()
         .filter(|row| {
@@ -935,11 +978,29 @@ impl Jump1Shell {
         .collect()
     }
 
-    fn close_actions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.action_target.take().is_some() {
-            window.focus(&self.input.focus_handle(cx), cx);
-            cx.notify();
-        }
+    fn close_actions(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<FocusHandle> {
+        let target = self.action_target.take()?;
+        let restored = match target {
+            MenuTarget::ClipboardPicker(Some(focus)) => {
+                window.focus(&focus, cx);
+                Some(focus)
+            }
+            MenuTarget::ClipboardPicker(None) => {
+                self.focus_active_plugin(window, cx);
+                None
+            }
+            MenuTarget::Launcher(_) | MenuTarget::Clipboard(_) => {
+                let focus = self.input.focus_handle(cx);
+                window.focus(&focus, cx);
+                Some(focus)
+            }
+        };
+        cx.notify();
+        restored
     }
 
     fn handle_action_key(
@@ -948,8 +1009,17 @@ impl Jump1Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if Self::action_key(key) || key.key == "escape" {
+        let is_picker = matches!(self.action_target, Some(MenuTarget::ClipboardPicker(_)));
+        if key.key == "escape" || (!is_picker && Self::action_key(key)) {
             self.close_actions(window, cx);
+            return true;
+        }
+        if is_picker && Self::clipboard_picker_key(key) {
+            if let Some(row) = self.action_rows(cx).into_iter().nth(self.action_index) {
+                self.activate_command(row.action, window, cx);
+            } else {
+                self.close_actions(window, cx);
+            }
             return true;
         }
         match key.key.as_str() {
@@ -1426,7 +1496,7 @@ impl Jump1Shell {
             }
             return true;
         }
-        self.close_actions(window, cx);
+        let restored_focus = self.close_actions(window, cx);
         if let CommandAction::ToggleProject(path) = action {
             let saved = self.plugins.launcher_mut().projects.toggle(path);
             self.status = (!saved).then(|| self.i18n.text(Message::SaveProjectError).into());
@@ -1479,6 +1549,14 @@ impl Jump1Shell {
             self.status = Some(self.i18n.text(Message::ClipboardCopied).into());
             return true;
         }
+        if let CommandAction::PasteIntoInput(text) = action {
+            let item = ClipboardItem::new_string(text);
+            cx.write_to_clipboard(item.clone());
+            self.plugins.ignore_clipboard_item(Some(item));
+            self.pending_in_app_paste = restored_focus;
+            cx.notify();
+            return true;
+        }
         let result = match &action {
             CommandAction::ClipboardAction(_)
             | CommandAction::Project(_)
@@ -1500,7 +1578,8 @@ impl Jump1Shell {
             CommandAction::Url(url) => platform::open_url(url),
             CommandAction::Suggestion(..)
             | CommandAction::OpenPlugin(_)
-            | CommandAction::CopyText(_) => unreachable!(),
+            | CommandAction::CopyText(_)
+            | CommandAction::PasteIntoInput(_) => unreachable!(),
         };
         let succeeded = result.is_ok();
         if succeeded {
@@ -1801,12 +1880,12 @@ impl Jump1Shell {
         cx.notify();
     }
 
-    fn paste_clipboard_item(
+    fn write_clipboard_selection(
         &mut self,
-        selection: crate::plugin::clipboard::ClipboardSelection,
+        selection: &crate::plugin::clipboard::ClipboardSelection,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let mut clipboard_written = false;
         if let Some(native) = &selection.native {
             match platform::write_native_clipboard(native) {
@@ -1830,7 +1909,7 @@ impl Jump1Shell {
                 if let Some(paths) = file_paths {
                     if let Err(error) = platform::write_file_paths_to_clipboard(window, &paths) {
                         eprintln!("failed to write file paths to clipboard: {error}");
-                        return;
+                        return false;
                     }
                 } else {
                     cx.write_to_clipboard(selection.item.clone());
@@ -1851,7 +1930,22 @@ impl Jump1Shell {
                 }
             }
             #[cfg(not(target_os = "windows"))]
-            cx.write_to_clipboard(selection.item.clone());
+            {
+                let _ = window;
+                cx.write_to_clipboard(selection.item.clone());
+            }
+        }
+        true
+    }
+
+    fn paste_clipboard_item(
+        &mut self,
+        selection: crate::plugin::clipboard::ClipboardSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.write_clipboard_selection(&selection, window, cx) {
+            return;
         }
         self.plugins.ignore_clipboard_item(Some(selection.item));
         let target_application = self.previous_application;
@@ -1935,7 +2029,9 @@ impl Render for Jump1Shell {
                 shell.handle_plugin_event(event, window, cx);
             });
         });
-        let content = if self.action_target.is_some() {
+        let is_clipboard_picker =
+            matches!(self.action_target, Some(MenuTarget::ClipboardPicker(_)));
+        let content = if self.action_target.is_some() && !is_clipboard_picker {
             let handler = on_event.clone();
             crate::plugin::launcher::view::action_menu(
                 &self.action_input,
@@ -1947,7 +2043,12 @@ impl Render for Jump1Shell {
                 Rc::new(move |action, window, cx| handler(PluginEvent::Action(action), window, cx)),
             )
         } else {
-            host_view::render(
+            if !is_clipboard_picker && let Some(focus) = self.pending_in_app_paste.take() {
+                cx.defer_in(window, move |_, window, cx| {
+                    focus.dispatch_action(&gpui_kit::component::input::Paste, window, cx);
+                });
+            }
+            let base = host_view::render(
                 window,
                 cx,
                 host_view::HostRenderContext {
@@ -1968,7 +2069,35 @@ impl Render for Jump1Shell {
                     shortcut_conflicts: self.shortcut_conflicts.clone(),
                     update_status: &self.update_status,
                 },
-            )
+            );
+            if is_clipboard_picker {
+                let handler = on_event.clone();
+                let dismiss_shell = shell.downgrade();
+                let popover = crate::plugin::launcher::view::clipboard_picker_popover(
+                    &self.action_input,
+                    &self.action_scroll,
+                    self.action_rows(cx),
+                    self.action_index,
+                    &self.i18n,
+                    &theme,
+                    Rc::new(move |action, window, cx| {
+                        handler(PluginEvent::Action(action), window, cx)
+                    }),
+                    Rc::new(move |window, cx| {
+                        let _ = dismiss_shell.update(cx, |shell, cx| {
+                            shell.close_actions(window, cx);
+                        });
+                    }),
+                );
+                div()
+                    .relative()
+                    .size_full()
+                    .child(base)
+                    .child(popover)
+                    .into_any_element()
+            } else {
+                base
+            }
         };
         let update_prompt = match &self.update_status {
             UpdateStatus::Downloaded {

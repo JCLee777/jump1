@@ -985,3 +985,86 @@ fn selection_wraps_around_at_list_boundaries(cx: &mut TestAppContext) {
     .unwrap();
     assert_eq!(shell_state(cx, &shell, |shell| shell.selected_index()), 0);
 }
+
+#[gpui_kit::test]
+fn in_app_clipboard_picker_inserts_into_focused_input(cx: &mut TestAppContext) {
+    let root = TempRoot::new("in-app-clipboard-picker");
+    {
+        let storage = PluginStorage::for_test(root.path().join("plugins").join("clipboard"));
+        let mut plugin = ClipboardPlugin::load(Some(storage));
+        assert!(plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(
+            "alpha-history-item".into()
+        )));
+        assert!(plugin.capture_for_test(gpui_kit::ClipboardItem::new_string(
+            "beta-history-item".into()
+        )));
+    }
+    let (handle, shell) = open_shell(cx, root.path());
+
+    // Focus the launcher search input, type a prefix, then press Cmd/Ctrl+V to open the picker.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("launcher-search-input", cx);
+        window.input("find ", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("ctrl-v", cx);
+        window.render_frame(cx);
+        assert!(window.find("clipboard-picker-input").visible());
+        assert!(window.find("launcher-search-input").visible());
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.input("alpha", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("enter", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    // Flush the deferred in-app Paste action and InputEvent::Change subscription.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("alpha-history-item"));
+
+    assert_eq!(
+        shell_state(cx, &shell, |shell| shell.active_plugin()),
+        PluginId::Launcher
+    );
+    assert_eq!(
+        shell_state(cx, &shell, |shell| shell.launcher_query().to_owned()),
+        "find alpha-history-item"
+    );
+
+    // Pressing Ctrl/Cmd+V twice quickly inserts the top (most recent) history item.
+    cx.update_window(handle, |_, window, cx| {
+        window.input(" ", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("ctrl-v", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("ctrl-v", cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(
+        shell_state(cx, &shell, |shell| shell.launcher_query().to_owned()),
+        "find alpha-history-item beta-history-item"
+    );
+}

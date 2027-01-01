@@ -21,6 +21,176 @@ use crate::{
 use super::{CommandAction, LauncherPlugin, ResultKind, SearchResult};
 
 pub type ActivateHandler = Rc<dyn for<'a, 'b> Fn(CommandAction, &'a mut Window, &'b mut App)>;
+pub type DismissHandler = Rc<dyn for<'a, 'b> Fn(&'a mut Window, &'b mut App)>;
+
+pub fn clipboard_picker_popover(
+    input: &Entity<InputState>,
+    scroll: &ScrollHandle,
+    rows: Vec<SearchResult>,
+    selected: usize,
+    i18n: &I18n,
+    theme: &AppTheme,
+    activate: ActivateHandler,
+    dismiss: DismissHandler,
+) -> AnyElement {
+    let colors = theme.semantic.colors;
+    let spacing = theme.semantic.spacing;
+    let typography = &theme.semantic.typography;
+    let count = rows.len();
+
+    let list = div()
+        .id("clipboard-picker-scroll")
+        .track_scroll(scroll)
+        .w_full()
+        .max_h(px(244.))
+        .overflow_y_scroll()
+        .p(px(6.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .when(count == 0, |list| {
+            list.child(
+                div()
+                    .py(px(28.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(spacing.xs)
+                    .child(glyph(
+                        Glyph::Clipboard,
+                        px(20.),
+                        colors.muted_foreground.opacity(0.35),
+                    ))
+                    .child(
+                        div()
+                            .text_size(typography.sm.size)
+                            .text_color(colors.muted_foreground)
+                            .child(i18n.text(Message::EmptyResults)),
+                    ),
+            )
+        })
+        .children(rows.into_iter().enumerate().map(|(index, row)| {
+            let is_selected = index == selected;
+            let title = i18n.result_title(&row.title);
+            let detail = i18n.result_detail(&row.detail);
+            let action = row.action;
+            let on_activate = activate.clone();
+            let selected_bg = theme.materials.selection;
+            let hover_bg = theme.materials.hover;
+            div()
+                .id(("clipboard-picker-row", index))
+                .w_full()
+                .h(px(38.))
+                .flex_shrink_0()
+                .px(px(10.))
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .gap(spacing.sm)
+                .cursor_pointer()
+                .bg(if is_selected {
+                    selected_bg
+                } else {
+                    gpui_kit::transparent_black()
+                })
+                .text_color(if is_selected {
+                    theme.materials.selection_foreground
+                } else {
+                    colors.foreground
+                })
+                .hover(move |style| style.bg(if is_selected { selected_bg } else { hover_bg }))
+                .on_click(move |_, window, cx| on_activate(action.clone(), window, cx))
+                .child(tinted_badge(
+                    Glyph::Clipboard,
+                    px(22.),
+                    px(12.),
+                    is_selected,
+                    theme,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .text_size(px(13.))
+                        .line_height(typography.sm.line_height)
+                        .font_weight(if is_selected {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .child(ellipsis_text(title)),
+                )
+                .child(badge(detail, is_selected, theme))
+        }));
+
+    div()
+        .id("clipboard-picker-backdrop")
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_start()
+        .justify_center()
+        .pt(px(52.))
+        .px(spacing.lg)
+        .bg(theme.materials.overlay_backdrop.opacity(0.55))
+        .occlude()
+        .on_click(move |_, window, cx| dismiss(window, cx))
+        .child(
+            div()
+                .id("clipboard-picker-card")
+                .w(px(460.))
+                .max_w_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(theme.materials.border_highlight)
+                .bg(theme.materials.elevated)
+                .shadow_2xl()
+                .on_click(|_, _, _| {})
+                .child(
+                    div()
+                        .h(px(44.))
+                        .px(px(14.))
+                        .flex()
+                        .items_center()
+                        .gap(spacing.sm)
+                        .child(glyph(
+                            Glyph::Search,
+                            px(15.),
+                            colors.muted_foreground.opacity(0.8),
+                        ))
+                        .child(
+                            div().flex_1().min_w(px(0.)).text_size(px(14.)).child(
+                                Input::new(input)
+                                    .id("clipboard-picker-input")
+                                    .appearance(false)
+                                    .w_full()
+                                    .bordered(false),
+                            ),
+                        ),
+                )
+                .child(divider(theme))
+                .child(list)
+                .child(divider(theme))
+                .child(
+                    div()
+                        .h(px(30.))
+                        .px(px(12.))
+                        .bg(theme.materials.surface.opacity(0.65))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(11.))
+                        .text_color(colors.muted_foreground.opacity(0.85))
+                        .child(count.to_string())
+                        .child(kbd_hint(i18n.text(Message::ClipboardPickerHint), theme)),
+                ),
+        )
+        .into_any_element()
+}
 
 pub fn action_menu(
     input: &Entity<InputState>,

@@ -4123,7 +4123,7 @@ dependencies = [
 
 [[package]]
 name = "jump1"
-version = "0.1.43"
+version = "0.1.44"
 dependencies = [
  "chrono",
  "data-url",

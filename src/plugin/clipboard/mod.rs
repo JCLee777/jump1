@@ -608,6 +608,47 @@ impl ClipboardPlugin {
             .collect()
     }
 
+    pub fn picker_items(
+        &self,
+        filter: &str,
+        i18n: &crate::i18n::I18n,
+    ) -> Vec<super::protocol::SearchResult> {
+        use super::protocol::{CommandAction, ResultDetail, ResultKind, ResultTitle, SearchResult};
+
+        let query = filter.trim().to_lowercase();
+        let mut entries: Vec<&ClipboardEntry> = self.entries.iter().collect();
+        entries.sort_by(|left, right| right.captured_at.cmp(&left.captured_at));
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                let text = match &entry.content {
+                    ClipboardContent::Text(value) => value.to_string(),
+                    ClipboardContent::Files(paths) if !paths.is_empty() => paths
+                        .iter()
+                        .map(|path| path.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => return None,
+                };
+                if !query.is_empty() && !text.to_lowercase().contains(&query) {
+                    return None;
+                }
+                let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if preview.is_empty() {
+                    return None;
+                }
+                Some(SearchResult {
+                    title: ResultTitle::Menu(preview),
+                    detail: ResultDetail::Literal(i18n.clipboard_format_label(entry.format).into()),
+                    kind: ResultKind::QuickAction,
+                    icon_path: None,
+                    action: CommandAction::PasteIntoInput(text),
+                })
+            })
+            .take(50)
+            .collect()
+    }
+
     pub fn matches_launcher_query(query: &str) -> bool {
         let query = query.trim().to_lowercase();
         query.is_empty()
@@ -896,6 +937,12 @@ impl ClipboardPlugin {
             return false;
         }
         true
+    }
+
+    #[cfg(test)]
+    pub fn capture_for_test(&mut self, item: ClipboardItem) -> bool {
+        self.last_native_change_count = None;
+        self.capture(item)
     }
 
     pub fn capture(&mut self, item: ClipboardItem) -> bool {

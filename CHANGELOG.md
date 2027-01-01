@@ -9,6 +9,16 @@ available on the [GitHub Releases page](https://github.com/JCLee777/jump1/releas
 
 ### English
 
+## [0.1.44] - 2027-01-01
+
+### 简体中文
+
+- 新增应用内轻量剪贴板历史浮层：在 Jump1 任意输入框（主页搜索、JSON/YAML/Markdown 编辑器、翻译、编解码、设置等）按 `⌘V` / `Ctrl+V` 时原地弹出紧凑浮动卡片，支持输入筛选、上下循环选择与回车插入当前光标处；连按两次 `⌘V` / `Ctrl+V` 可直接插入最新一条历史记录，按 `Esc` 或点击空白处关闭并恢复原焦点。
+
+### English
+
+- Added an in-app compact clipboard history popover: pressing `⌘V` / `Ctrl+V` inside any Jump1 input (launcher search, JSON/YAML/Markdown editors, Translate, Codec, Settings, etc.) opens a floating card over the current view with live search, wrap-around selection, and inline insertion at the cursor; pressing `⌘V` / `Ctrl+V` twice quickly inserts the most recent item, and pressing `Esc` or clicking the backdrop restores focus.
+
 ## [0.1.43] - 2027-01-01
 
 ### 简体中文

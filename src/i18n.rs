@@ -58,6 +58,10 @@ impl I18n {
             (Locale::EnUs, Message::PasteEntry) => "Paste",
             (Locale::ZhCn, Message::PlainEntry) => "粘贴为纯文本",
             (Locale::EnUs, Message::PlainEntry) => "Paste as plain text",
+            (Locale::ZhCn, Message::ClipboardPickerPlaceholder) => "搜索历史记录并插入当前输入框…",
+            (Locale::EnUs, Message::ClipboardPickerPlaceholder) => {
+                "Search clipboard history to insert…"
+            }
             (Locale::ZhCn, Message::FavoriteEntry) => "收藏或取消收藏",
             (Locale::EnUs, Message::FavoriteEntry) => "Toggle favorite",
             (Locale::ZhCn, Message::PreviewEntry) => "显示或关闭预览",
@@ -92,6 +96,20 @@ impl I18n {
             (Locale::EnUs, Message::SearchActions) => "Search actions…",
             (Locale::ZhCn, Message::ActionHint) => "↑ ↓ 选择 · ↵ 执行 · Esc 返回",
             (Locale::EnUs, Message::ActionHint) => "↑ ↓ Select · ↵ Run · Esc Back",
+            (Locale::ZhCn, Message::ClipboardPickerHint) => {
+                if cfg!(target_os = "macos") {
+                    "↑ ↓ 选择 · ↵ / ⌘V 插入 · Esc 取消"
+                } else {
+                    "↑ ↓ 选择 · ↵ / Ctrl+V 插入 · Esc 取消"
+                }
+            }
+            (Locale::EnUs, Message::ClipboardPickerHint) => {
+                if cfg!(target_os = "macos") {
+                    "↑ ↓ Select · ↵ / ⌘V Insert · Esc Cancel"
+                } else {
+                    "↑ ↓ Select · ↵ / Ctrl+V Insert · Esc Cancel"
+                }
+            }
             (Locale::ZhCn, Message::SaveProjectError) => "无法保存项目设置",
             (Locale::EnUs, Message::SaveProjectError) => "Could not save project preferences",
             (Locale::ZhCn, Message::SearchPlaceholder) => {
@@ -850,6 +868,7 @@ impl I18n {
 pub enum Message {
     PasteEntry,
     PlainEntry,
+    ClipboardPickerPlaceholder,
     FavoriteEntry,
     PreviewEntry,
     ScanQrEntry,
@@ -865,6 +884,7 @@ pub enum Message {
     RunDefault,
     SearchActions,
     ActionHint,
+    ClipboardPickerHint,
     SaveProjectError,
     Suggestions,
     SuggestionsDescription,

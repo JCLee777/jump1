@@ -33,6 +33,7 @@ pub enum CommandAction {
     RevealPath(PathBuf),
     Url(String),
     CopyText(String),
+    PasteIntoInput(String),
     Suggestion(Suggestion, u64),
 }
 
